@@ -427,6 +427,9 @@ class AquaVisionPredictionModel:
             # Holdout coverage of the q10-q90 interval (honest, measured;
             # None for physics assets / models without quantile intervals)
             "ci_coverage_80": self._ml_ci_coverage.get(asset_id),
+            # Backtest error per horizon in physical units, so a high MAPE can
+            # be read correctly: MAE / bias in cusecs (bias > 0 = over-predicts).
+            "accuracy_detail": self._get_accuracy_detail(asset_id),
         }
 
         return AssetPrediction(
@@ -508,6 +511,42 @@ class AquaVisionPredictionModel:
             mape = float(row["mape"] or 0.0)
             out[int(row["horizon"])] = max(0.0, min(1.0, 1.0 - mape / 100.0))
         return out
+
+    def _get_accuracy_detail(self, asset_id: int) -> Dict[str, Dict[str, float]]:
+        """Per-horizon backtest stats from prediction_errors (same filter as
+        _get_accuracy_by_lead): n, MAPE %, MAE and mean signed error (bias),
+        both in cusecs. Empty when nothing has been scored."""
+        if self.session is None:
+            return {}
+        from sqlalchemy import text as sql_text
+        try:
+            rows = self.session.execute(
+                sql_text("""
+                    SELECT horizon, COUNT(*) AS n, AVG(error_pct) AS mape,
+                           AVG(ABS(error)) AS mae, AVG(error) AS bias,
+                           MAX(target_date) AS last_target
+                    FROM aquavision.prediction_errors
+                    WHERE asset_id = :aid
+                      AND data_origin = 'REAL'
+                      AND model_version NOT LIKE 'flood_classifier%'
+                      AND horizon IN (3, 7, 14)
+                    GROUP BY horizon
+                """),
+                {"aid": asset_id},
+            ).mappings().all()
+        except Exception as e:
+            logger.debug("prediction_errors detail unavailable for asset %s: %s", asset_id, e)
+            return {}
+        return {
+            str(int(r["horizon"])): {
+                "n": int(r["n"] or 0),
+                "mape_pct": round(float(r["mape"] or 0.0), 1),
+                "mae_cusecs": round(float(r["mae"] or 0.0)),
+                "bias_cusecs": round(float(r["bias"] or 0.0)),
+                "last_scored": str(r["last_target"]) if r["last_target"] is not None else None,
+            }
+            for r in rows
+        }
 
     def _get_current_observation(self, asset_id: int) -> Optional[Dict]:
         """Get latest observation for an asset."""

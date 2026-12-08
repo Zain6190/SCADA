@@ -8,6 +8,7 @@ import time
 import logging
 import socket
 import uuid
+import zlib
 from datetime import date, datetime, timedelta, timezone
 
 # Ensure the aquavision-service package root is on the path
@@ -56,16 +57,39 @@ def get_db_session():
     return SessionLocal()
 
 
+def pipeline_lock_key(pipeline_type: str) -> int:
+    """Stable advisory-lock key for a pipeline type.
+
+    Python's built-in hash() of a str is randomised per process
+    (PYTHONHASHSEED), so the API and scheduler computed different keys for
+    the same pipeline and the lock never excluded across processes.
+    """
+    return zlib.crc32(pipeline_type.encode("utf-8")) % (2**31)
+
+
+IRSA_CATCHUP_DAYS = 10          # IRSA only keeps roughly the last ~10 days online
+IRSA_STALE_AFTER_DAYS = 3       # latest official IRSA date older than this => FAILED
+
+
+def missing_irsa_dates(present: set, today: date, days: int = IRSA_CATCHUP_DAYS) -> list:
+    """Bulletin dates in [today-days, yesterday] with no official IRSA row, oldest first."""
+    return [
+        today - timedelta(days=offset)
+        for offset in range(days, 0, -1)
+        if (today - timedelta(days=offset)) not in present
+    ]
+
+
 def acquire_pipeline_lock(conn, pipeline_type: str) -> bool:
     """Try to acquire an advisory lock for this pipeline type."""
-    lock_key = hash(pipeline_type) % (2**31)
+    lock_key = pipeline_lock_key(pipeline_type)
     result = conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": lock_key})
     return result.scalar()
 
 
 def release_pipeline_lock(conn, pipeline_type: str):
     """Release the advisory lock."""
-    lock_key = hash(pipeline_type) % (2**31)
+    lock_key = pipeline_lock_key(pipeline_type)
     conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key})
 
 
@@ -258,6 +282,78 @@ def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"WAI pipeline error: {e}")
+        finally:
+            release_pipeline_lock(conn, pipeline_type)
+
+
+def job_irsa_catchup():
+    """Restart-proof IRSA catch-up + ingest watchdog.
+
+    The daily IRSA job only fetches yesterday, so any downtime (PC off,
+    container stopped) left a permanent hole: Oct-Nov 2026 lost ~7 weeks and
+    the flood predictor then refused to forecast (< 10 official readings in
+    60 days). Runs at startup and daily at 05:00 UTC:
+      1. fetch every bulletin date in the last IRSA_CATCHUP_DAYS that has no
+         official IRSA row (idempotent - duplicates are skipped by hash);
+      2. record FAILED if the newest official IRSA date is still older than
+         IRSA_STALE_AFTER_DAYS, so the gap is visible on the Pipelines page.
+    """
+    from infrastructure.ingestion.irsa_downloader import auto_ingest_irsa
+
+    pipeline_type = "IRSA"
+    with get_db_session() as conn:
+        if not acquire_pipeline_lock(conn, pipeline_type):
+            logger.info("IRSA catch-up skipped - IRSA ingestion in progress")
+            return
+        run_id = create_pipeline_run(conn, "IRSA_CATCHUP", trigger_type="CATCHUP")
+        try:
+            today = date.today()
+            present = {
+                row[0]
+                for row in conn.execute(
+                    text(
+                        """
+                        SELECT DISTINCT (observed_at AT TIME ZONE 'UTC')::date
+                        FROM aquavision.water_observations
+                        WHERE source_authority = 'IRSA'
+                          AND data_origin = 'REAL'
+                          AND observed_at >= :since
+                        """
+                    ),
+                    {"since": today - timedelta(days=IRSA_CATCHUP_DAYS + 1)},
+                )
+            }
+            missing = missing_irsa_dates(present, today)
+            filled, unpublished = [], []
+            for day in missing:
+                result = auto_ingest_irsa(day)
+                if "error" in result:
+                    unpublished.append(day.isoformat())
+                else:
+                    filled.append(day.isoformat())
+
+            latest = conn.execute(
+                text(
+                    """
+                    SELECT MAX((observed_at AT TIME ZONE 'UTC')::date)
+                    FROM aquavision.water_observations
+                    WHERE source_authority = 'IRSA' AND data_origin = 'REAL'
+                    """
+                )
+            ).scalar()
+            summary = (
+                f"filled {len(filled)} day(s) {filled}; not available {unpublished}; "
+                f"latest official IRSA date {latest}"
+            )
+            if latest is None or (today - latest).days > IRSA_STALE_AFTER_DAYS:
+                complete_pipeline_run(conn, run_id, "FAILED", f"WATCHDOG: IRSA data stale - {summary}")
+                logger.error(f"IRSA watchdog: data stale - {summary}")
+            else:
+                complete_pipeline_run(conn, run_id, "SUCCESS", summary)
+                logger.info(f"IRSA catch-up: {summary}")
+        except Exception as e:
+            complete_pipeline_run(conn, run_id, "FAILED", str(e))
+            logger.exception(f"IRSA catch-up error: {e}")
         finally:
             release_pipeline_lock(conn, pipeline_type)
 
@@ -553,6 +649,9 @@ if __name__ == "__main__":
 
     schedule.every().day.at("04:15").do(job_wai_catchup)
 
+    # IRSA catch-up + watchdog: daily 05:00 UTC (and once at startup)
+    schedule.every().day.at("05:00").do(job_irsa_catchup)
+
     # Weather forecasts: every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
     schedule.every(6).hours.do(job_refresh_weather)
 
@@ -583,6 +682,9 @@ if __name__ == "__main__":
     # Run once on startup
     logger.info("Running initial ingestion...")
     job_ingest_irsa()
+
+    logger.info("Catching up missed IRSA bulletins...")
+    job_irsa_catchup()
 
     logger.info("Checking WAI pipeline freshness...")
     job_wai_catchup()

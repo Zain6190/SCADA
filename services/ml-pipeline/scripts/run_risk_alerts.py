@@ -146,7 +146,7 @@ def write_alerts(alerts: list[dict], week: date) -> tuple[int, int]:
     written = 0
     resolved = 0
     now_ts = f"{datetime.now(timezone.utc).isoformat()}"
-    active_statuses = ("'New','ACTIVE','ACKNOWLEDGED','INVESTIGATING','ACTION_REQUIRED',"
+    active_statuses = ("'New','Acknowledged','ACTIVE','ACKNOWLEDGED','INVESTIGATING','ACTION_REQUIRED',"
                        "'RESPONSE_COMPLETED','WAITING_FOR_VERIFICATION','ESCALATED','HANDOVER_REQUIRED'")
     with eng.begin() as conn:
         for a in alerts:
@@ -155,7 +155,7 @@ def write_alerts(alerts: list[dict], week: date) -> tuple[int, int]:
                 text(
                     f"""
                     UPDATE aquavision.water_alerts
-                    SET status='RESOLVED', resolved_at=:now,
+                    SET status='Resolved', resolved_at=:now,
                         notes=COALESCE(notes,'') || ' (superseded by rule upgrade; auto-resolved)'
                     WHERE region_id=:r AND week_start_date=:w AND alert_type=:t
                       AND (rule_version IS NULL OR rule_version <> :v)
@@ -243,7 +243,7 @@ def write_alerts(alerts: list[dict], week: date) -> tuple[int, int]:
                     continue  # condition persists -> keep the episode open
                 conn.execute(
                     text(
-                        "UPDATE aquavision.water_alerts SET status='RESOLVED', "
+                        "UPDATE aquavision.water_alerts SET status='Resolved', "
                         "resolved_at=:now, notes=COALESCE(notes,'') || ' (condition cleared; auto-resolved)' "
                         "WHERE id=:id"
                     ),

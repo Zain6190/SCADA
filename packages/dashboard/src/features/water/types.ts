@@ -725,6 +725,7 @@ export interface V2AssetPrediction {
     // holdout coverage of the q10-q90 interval per horizon (3/7/14);
     // null for physics assets / models without quantile intervals
     ci_coverage_80?: Record<string, number> | null
+    accuracy_detail?: Record<string, V2AccuracyDetail> | null
   }
 }
 
@@ -1063,4 +1064,12 @@ export interface WaiValidationResponse {
   weeks: WaiValidationWeek[]
   regions: WaiValidationRegion[]
   note: string
+}
+/** Backtest stats per horizon from prediction_errors (cusecs). */
+export interface V2AccuracyDetail {
+  n: number
+  mape_pct: number
+  mae_cusecs: number
+  bias_cusecs: number
+  last_scored?: string | null
 }

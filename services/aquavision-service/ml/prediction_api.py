@@ -163,7 +163,20 @@ def get_predictions(
     """Get flood predictions for an asset.
 
     WARNING: This model is EXPERIMENTAL. Predictions are advisory only.
+    Non-empty results are cached until observations or a pipeline run change.
     """
+    from infrastructure import forecast_cache
+
+    fp = forecast_cache.data_fingerprint(session)
+    key = ("v1", asset_id, horizons.replace(" ", ""))
+    cached = forecast_cache.get(key, fp)
+    if cached is not None:
+        return cached
+    result = _compute_predictions(asset_id, horizons, session)
+    return forecast_cache.put(key, fp, result) if result else result
+
+
+def _compute_predictions(asset_id: int, horizons: str, session: Session) -> List[PredictionResponse]:
     asset = session.get(WaterAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")

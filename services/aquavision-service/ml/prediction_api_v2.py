@@ -190,7 +190,19 @@ def get_prediction(
 
     Returns Water Stress (0-100), Flood Risk (0-100), Discharge (m3/s with CI),
     and Rainfall Alert (mm with probability) for each lead time.
+    Cached until observations or a pipeline run change (see forecast_cache).
     """
+    from infrastructure import forecast_cache
+
+    fp = forecast_cache.data_fingerprint(session)
+    key = ("v2", asset_id, lead_times.replace(" ", ""))
+    cached = forecast_cache.get(key, fp)
+    if cached is not None:
+        return cached
+    return forecast_cache.put(key, fp, _compute_prediction(asset_id, lead_times, session))
+
+
+def _compute_prediction(asset_id: int, lead_times: str, session: Session) -> "PredictionResponse":
     asset = session.get(WaterAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")

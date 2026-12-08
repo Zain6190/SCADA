@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query'
 import { waterApi } from '@/features/water/api'
 import type {
   AssetWeeklySummary, ModelPerformance, OperationalAsset, V2LeadTimeForecast,
+  V2AccuracyDetail,
 } from '@/features/water/types'
 import { fmtNumber } from '@/lib/format'
 
@@ -32,6 +33,8 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
 
 const SELECT_CLASS =
   'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none'
+
+const CUSEC_TO_CUMEC = 0.0283168
 
 function stressTone(category: string): BadgeTone {
   if (category === 'Abundant') return 'ok'
@@ -168,6 +171,7 @@ function HorizonDropdown({
   days,
   forecast,
   coverage,
+  backtest,
   models,
   metricsLoading,
   alerts,
@@ -175,6 +179,7 @@ function HorizonDropdown({
   days: number
   forecast?: V2LeadTimeForecast
   coverage?: number | null
+  backtest?: V2AccuracyDetail | null
   models: ModelPerformance[]
   metricsLoading: boolean
   alerts: Array<{ level: string; type: string; message: string }>
@@ -218,6 +223,20 @@ function HorizonDropdown({
           <p className="text-sm text-ink-muted">No forecast for this lead time.</p>
         ) : (
           <>
+            {backtest && backtest.n > 0 && (
+              <div className={`rounded-lg border px-3 py-2 text-xs ${lowConfidence ? 'border-warn/30 bg-warn-soft' : 'border-line bg-surface-alt'}`}>
+                <p className="font-semibold text-ink">
+                  Backtest on official readings · {backtest.n} forecast{backtest.n === 1 ? '' : 's'}
+                  {backtest.last_scored ? ` · last scored ${backtest.last_scored.slice(0, 10)}` : ''}
+                </p>
+                <p className="mt-0.5 text-ink-muted">
+                  Error {fmtNumber(backtest.mape_pct, 0)}% · MAE {fmtNumber(backtest.mae_cusecs * CUSEC_TO_CUMEC, 0)} m³/s ·{' '}
+                  {Math.abs(backtest.bias_cusecs) < backtest.mae_cusecs * 0.25
+                    ? 'no consistent bias'
+                    : `${backtest.bias_cusecs > 0 ? 'over' : 'under'}-predicts by ${fmtNumber(Math.abs(backtest.bias_cusecs) * CUSEC_TO_CUMEC, 0)} m³/s on average`}
+                </p>
+              </div>
+            )}
             {forecast.model_status === 'REJECTED' && (
               <div className="rounded-lg border border-crit/25 bg-crit-soft px-3 py-2 text-xs font-semibold text-crit">
                 Failed walk-forward validation — treat as indicative only
@@ -428,7 +447,9 @@ function ObservationHistory({
         {!error && !loading && asset && asset.weeks.length === 0 && (
           <EmptyState title="No observations" message="No weekly observations for this asset in the selected window." />
         )}
-        {!error && !loading && !asset && <Spinner label="Loading observations" />}
+        {!error && !loading && summaries && !asset && (
+          <EmptyState title="No observations" message="No weekly observations for this asset in the selected window." />
+        )}
         {asset && asset.weeks.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -597,6 +618,7 @@ export default function AnalystWorkspacePage() {
                     days={days}
                     forecast={prediction.predictions[`${days}_day`]}
                     coverage={prediction.model_metadata.ci_coverage_80?.[String(days)] ?? null}
+                    backtest={prediction.model_metadata.accuracy_detail?.[String(days)] ?? null}
                     models={modelsByHorizon.get(days) ?? []}
                     metricsLoading={modelsQuery.isPending}
                     alerts={prediction.alerts.filter((alert) => alert.lead_time === `${days}_day`)}
