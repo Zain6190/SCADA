@@ -1,6 +1,7 @@
 # CLI deploys run from the repo root (project Root Directory = packages/dashboard);
 # upload only the dashboard sources.
 /*
+!/.git
 !/packages
 /packages/*
 !/packages/dashboard
