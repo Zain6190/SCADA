@@ -54,3 +54,25 @@ Config lives in the repo:
   Leave `GEE_PROJECT` unset; GEE data already in Neon is still used.
 - Every push to `main` redeploys the services whose watch paths changed.
 - Memory measured locally: API ~290 MB, scheduler ~75 MB.
+
+## Live deployment (set up 2026-12-09)
+
+| Part | Where |
+|---|---|
+| Frontend | https://ibcp-scada-dun.vercel.app (Vercel project `ibcp-scada`) |
+| API | https://api-production-6a534702.up.railway.app (Railway project `ibcp-scada`, service `api`, US East) |
+| Scheduler | Railway service `scheduler` (start command `python -m scheduler.main`) |
+| Database | Neon (AWS us-east-2) |
+
+The local `ibcp-scheduler` container is stopped, so the Railway scheduler is the only one running.
+Restart it locally only if the cloud one is stopped.
+
+**Redeploying**
+- Frontend (deployed from the CLI, not linked to git):
+  `cd packages/dashboard; vercel deploy --prod`
+- Backend: Railway does not auto-deploy on push until its GitHub app has access to the repo
+  (service → Settings → Source). Until then:
+  `railway service redeploy` only restarts the *same* commit. To build the latest commit, use
+  Railway dashboard → Deploy latest commit (or the `serviceInstanceDeployV2` GraphQL mutation).
+- Check: `.\scripts\Test-API.ps1 -Base https://api-production-6a534702.up.railway.app`
+  and `.\scripts\Test-UI.ps1 -Url https://ibcp-scada-dun.vercel.app`.
