@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Radio, RefreshCw, AlertTriangle, Play } from 'lucide-react'
+import { Radio, AlertTriangle, Play, RotateCcw, CheckCircle2 } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
@@ -17,6 +17,41 @@ import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber } from '@/lib/format'
 
 const AMBER = 'bg-warn-soft text-warn'
+
+const NOTICE_TONE = {
+  ok: 'border-ok/25 bg-ok-soft text-ok',
+  warn: 'border-warn/25 bg-warn-soft text-warn',
+  error: 'border-crit/25 bg-crit-soft text-crit',
+} as const
+
+function apiError(e: any): string {
+  const status = e?.response?.status
+  if (status === 401) return 'your session has expired, sign in again.'
+  if (status === 403) return 'your role is not allowed to command the Soft OT runtime.'
+  const detail = e?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  return e?.message || 'unknown error'
+}
+
+// One line telling the operator what the tick actually did.
+function describeTick(r: any): string {
+  const n = r?.ticks != null ? `Tick ${r.ticks}` : 'Tick'
+  const day = r?.cursor ? ` · official day ${r.cursor}` : ''
+  const accepted = r?.publish?.accepted ?? 0
+  const scenarios: number[] = r?.coverage?.scenario_assets ?? []
+  const scen = scenarios.length ? ` · ${scenarios.length} asset(s) in scenario` : ''
+  if (r?.holding_latest && !r?.advanced) {
+    return `${n}${day} · holding the latest official day, so track readings are unchanged${scen}. Use “Restart replay” to step through the official days again.`
+  }
+  const already = r?.publish?.rejected ?? 0
+  const readings =
+    accepted > 0
+      ? `${accepted} new reading${accepted === 1 ? '' : 's'} published`
+      : already > 0
+        ? 'readings for this day were already recorded'
+        : 'no readings for this day'
+  return `${n}${day} · ${readings}${scen}.`
+}
 
 // Comfortably longer than the ~14s these endpoints take, so a cycle always
 // settles before the next one is scheduled.
@@ -40,6 +75,9 @@ function SoftOtContent() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [ticking, setTicking] = useState(false)
+  const [rewinding, setRewinding] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
+  const busy = ticking || rewinding
 
   // These two endpoints take 10-14s against the remote database. setInterval
   // started a new pair before the previous one returned, so requests piled
@@ -97,14 +135,39 @@ function SoftOtContent() {
   }, [load])
 
   const runTick = async () => {
+    if (busy) return
     setTicking(true)
+    setNotice(null)
     try {
-      await waterApi.runOtTick()
-      load()
+      const r = await waterApi.runOtTick()
+      setNotice({ tone: r?.holding_latest && !r?.advanced ? 'warn' : 'ok', text: describeTick(r) })
+      await load()
+    } catch (e: any) {
+      setNotice({ tone: 'error', text: `Tick failed: ${apiError(e)}` })
     } finally {
       setTicking(false)
     }
   }
+
+  const rewind = async () => {
+    if (busy) return
+    setRewinding(true)
+    setNotice(null)
+    try {
+      const r = await waterApi.rewindOtReplay()
+      setNotice({
+        tone: 'ok',
+        text: `Replay restarted at ${r?.cursor ?? 'the first official day'}. Each tick now steps forward one official day.`,
+      })
+      await load()
+    } catch (e: any) {
+      setNotice({ tone: 'error', text: `Restart failed: ${apiError(e)}` })
+    } finally {
+      setRewinding(false)
+    }
+  }
+
+  const holdingLatest = Boolean(status?.coverage?.holding_latest)
 
   return (
     <AppShell>
@@ -117,13 +180,42 @@ function SoftOtContent() {
           badge={<Badge tone="amber">SIMULATION — no hardware</Badge>}
           action={
             canCommand ? (
-              <Button variant="secondary" size="sm" onClick={runTick} loading={ticking}>
-                {!ticking && <Play className="h-3.5 w-3.5" />}
-                Run tick
-              </Button>
+              <div className="flex items-center gap-2">
+                {holdingLatest && (
+                  <Button variant="ghost" size="sm" onClick={rewind} loading={rewinding} disabled={ticking}>
+                    {!rewinding && <RotateCcw className="h-3.5 w-3.5" />}
+                    Restart replay
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" onClick={runTick} loading={ticking} disabled={rewinding}>
+                  {!ticking && <Play className="h-3.5 w-3.5" />}
+                  {ticking ? 'Running tick…' : 'Run tick'}
+                </Button>
+              </div>
             ) : undefined
           }
         />
+
+        {notice && (
+          <div
+            role="status"
+            className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${NOTICE_TONE[notice.tone]}`}
+          >
+            {notice.tone === 'error' ? (
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+            )}
+            <span className="flex-1">{notice.text}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-caption underline opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div className="flex items-start gap-2 rounded-lg border border-warn/25 bg-warn-soft px-4 py-3 text-sm text-warn">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />

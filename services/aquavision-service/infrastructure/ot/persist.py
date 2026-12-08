@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -43,6 +44,16 @@ SOFT_OT_STATUS = "SIMULATED"
 
 _RUNTIME: Optional[OtRuntime] = None
 _ANCHORING = False
+# Device count once the fixed catalog has been seeded in this process.
+_CATALOG_SEEDED: Optional[int] = None
+# Last OT alert candidates evaluated, so an unchanged process view skips the DB.
+_LAST_OT_ALERT_KEY: Optional[tuple] = None
+# Last tag values written per device, so unchanged ticks do not add rows.
+_LAST_TAG_VALUES: Dict[str, Dict[str, float]] = {}
+# Last divergence written per asset, so a held scenario does not add a row per tick.
+_LAST_DIVERGENCE: Dict[int, tuple] = {}
+# Serialises ticks: the button and the optional auto-tick share one runtime.
+_TICK_LOCK = threading.Lock()
 
 
 def get_runtime(db: Optional[Session] = None, auto_anchor: bool = True) -> OtRuntime:
@@ -209,21 +220,46 @@ def _source(db: Session) -> WaterSource:
     return source
 
 
-def seed_ot_catalog(db: Optional[Session] = None) -> int:
-    """Upsert all catalog devices and tags. Returns device count."""
+def seed_ot_catalog(db: Optional[Session] = None, force: bool = False) -> int:
+    """Upsert all catalog devices and tags. Returns device count.
+
+    The catalog is fixed in code, so after the first successful seed in this
+    process the call returns at once. Before, every request re-ran ~35 single
+    queries against the remote database (~8s of a 10-13s page load).
+    """
+    global _CATALOG_SEEDED
+    if _CATALOG_SEEDED is not None and not force:
+        return _CATALOG_SEEDED
     own = db is None
     db = db or SessionLocal()
     try:
         _source(db)
+        asset_ids = {spec.asset_id for spec in DEVICE_CATALOG}
+        present = set(db.execute(
+            select(WaterAsset.id).where(WaterAsset.id.in_(asset_ids))
+        ).scalars())
+        devices_by_code = {
+            d.device_code: d
+            for d in db.execute(
+                select(WaterOtDevice).where(
+                    WaterOtDevice.device_code.in_([s.device_code for s in DEVICE_CATALOG])
+                )
+            ).scalars()
+        }
+        tag_names: Dict[int, set] = {}
+        if devices_by_code:
+            for device_id, name in db.execute(
+                select(WaterOtTag.device_id, WaterOtTag.name).where(
+                    WaterOtTag.device_id.in_([d.id for d in devices_by_code.values()])
+                )
+            ):
+                tag_names.setdefault(device_id, set()).add(name)
         count = 0
         for spec in DEVICE_CATALOG:
-            asset = db.get(WaterAsset, spec.asset_id)
-            if not asset:
+            if spec.asset_id not in present:
                 logger.warning("Skipping OT device %s — asset %s missing", spec.device_code, spec.asset_id)
                 continue
-            device = db.execute(
-                select(WaterOtDevice).where(WaterOtDevice.device_code == spec.device_code)
-            ).scalar_one_or_none()
+            device = devices_by_code.get(spec.device_code)
             if not device:
                 device = WaterOtDevice(
                     device_code=spec.device_code,
@@ -239,12 +275,9 @@ def seed_ot_catalog(db: Optional[Session] = None) -> int:
                 device.kind = spec.kind
                 device.scan_ms = spec.scan_ms
                 device.publish_s = spec.publish_s
-            existing = {t.name: t for t in db.execute(
-                select(WaterOtTag).where(WaterOtTag.device_id == device.id)
-            ).scalars()}
+            existing = tag_names.get(device.id, set())
             for tag in spec.tags:
-                row = existing.get(tag.name)
-                if not row:
+                if tag.name not in existing:
                     db.add(WaterOtTag(
                         device_id=device.id,
                         name=tag.name,
@@ -254,6 +287,7 @@ def seed_ot_catalog(db: Optional[Session] = None) -> int:
                     ))
             count += 1
         db.commit()
+        _CATALOG_SEEDED = count
         return count
     finally:
         if own:
@@ -274,15 +308,25 @@ def publish_soft_ot_readings(
     ids: List[int] = []
     try:
         source = _source(db)
-        for r in readings:
-            existing = db.execute(
-                select(WaterObservation).where(
-                    WaterObservation.asset_id == r.asset_id,
-                    WaterObservation.observed_at == r.observed_at,
-                    WaterObservation.source_id == source.id,
+        # One lookup for every (asset, timestamp) this tick would write, not one
+        # query per reading. Holding the latest official day repeats the same
+        # timestamps, so most ticks are all duplicates.
+        seen = set()
+        if readings:
+            seen = {
+                (int(asset_id), observed_at)
+                for asset_id, observed_at in db.execute(
+                    select(WaterObservation.asset_id, WaterObservation.observed_at).where(
+                        WaterObservation.source_id == source.id,
+                        WaterObservation.asset_id.in_({r.asset_id for r in readings}),
+                        WaterObservation.observed_at.in_({r.observed_at for r in readings}),
+                    )
                 )
-            ).scalar_one_or_none()
-            if existing:
+            }
+        new_rows: List[WaterObservation] = []
+        for r in readings:
+            key = (int(r.asset_id), r.observed_at)
+            if key in seen:
                 rejected += 1
                 errors.append(f"Duplicate SOFT_OT reading asset={r.asset_id} at {r.observed_at}")
                 continue
@@ -315,9 +359,12 @@ def publish_soft_ot_readings(
                 notes=notes,
             )
             db.add(obs)
-            db.flush()
-            ids.append(obs.id)
+            new_rows.append(obs)
+            seen.add(key)
             accepted += 1
+        if new_rows:
+            db.flush()
+            ids.extend(obs.id for obs in new_rows)
         db.commit()
     except Exception:
         db.rollback()
@@ -336,13 +383,42 @@ def publish_soft_ot_readings(
     return {"accepted": accepted, "rejected": rejected, "errors": errors, "observation_ids": ids}
 
 
-def _write_tag_values(db: Session, device: WaterOtDevice, values: Dict[str, float], quality: str, when: datetime) -> None:
-    tags = {t.name: t for t in db.execute(
-        select(WaterOtTag).where(WaterOtTag.device_id == device.id)
-    ).scalars()}
+def _devices_by_code(db: Session) -> Dict[str, WaterOtDevice]:
+    return {
+        d.device_code: d
+        for d in db.execute(
+            select(WaterOtDevice).where(
+                WaterOtDevice.device_code.in_([s.device_code for s in DEVICE_CATALOG])
+            )
+        ).scalars()
+    }
+
+
+def _write_tag_values(
+    db: Session,
+    device: WaterOtDevice,
+    values: Dict[str, float],
+    quality: str,
+    when: datetime,
+    tags: Optional[Dict[str, WaterOtTag]] = None,
+) -> int:
+    """Write the tag values that changed since this process last wrote them.
+
+    Holding the latest official day repeats identical values every tick; storing
+    them all grew water_ot_tag_values past half a million rows for no new data.
+    Returns the number of rows added.
+    """
+    if tags is None:
+        tags = {t.name: t for t in db.execute(
+            select(WaterOtTag).where(WaterOtTag.device_id == device.id)
+        ).scalars()}
+    last = _LAST_TAG_VALUES.setdefault(device.device_code, {})
+    written = 0
     for name, value in values.items():
         tag = tags.get(name)
-        if not tag:
+        if not tag or value is None:
+            continue
+        if name in last and last[name] == value:
             continue
         db.add(WaterOtTagValue(
             tag_id=tag.id,
@@ -350,13 +426,22 @@ def _write_tag_values(db: Session, device: WaterOtDevice, values: Dict[str, floa
             quality=quality,
             observed_at=when,
         ))
+        last[name] = value
+        written += 1
+    return written
 
 
-def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> None:
+def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> int:
+    devices = _devices_by_code(db)
+    tags_by_device: Dict[int, Dict[str, WaterOtTag]] = {}
+    if devices:
+        for tag in db.execute(
+            select(WaterOtTag).where(WaterOtTag.device_id.in_([d.id for d in devices.values()]))
+        ).scalars():
+            tags_by_device.setdefault(tag.device_id, {})[tag.name] = tag
+    written = 0
     for spec in DEVICE_CATALOG:
-        device = db.execute(
-            select(WaterOtDevice).where(WaterOtDevice.device_code == spec.device_code)
-        ).scalar_one_or_none()
+        device = devices.get(spec.device_code)
         if not device:
             continue
         ai = runtime.plant.as_ai(spec.asset_id)
@@ -384,7 +469,10 @@ def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> None:
             values["DO.gate_enable"] = 0.0 if plc.comms_down or plc.jammed else 1.0
             device.comms_ok = not plc.comms_down
         device.last_scan_at = when
-        _write_tag_values(db, device, values, "VALID", when)
+        written += _write_tag_values(
+            db, device, values, "VALID", when, tags=tags_by_device.get(device.id, {})
+        )
+    return written
 
 
 def apply_hmi_setpoint(
@@ -592,10 +680,9 @@ def save_runtime_state(runtime: OtRuntime, db: Session, divergences: Optional[Li
     row.cursor_date = runtime.cursor
     row.state_json = state
     row.updated_at = datetime.now(timezone.utc)
+    devices = _devices_by_code(db)
     for spec in DEVICE_CATALOG:
-        device = db.execute(
-            select(WaterOtDevice).where(WaterOtDevice.device_code == spec.device_code)
-        ).scalar_one_or_none()
+        device = devices.get(spec.device_code)
         if device is None:
             continue
         device.control_mode = runtime.modes.get(spec.asset_id, "TRACK")
@@ -608,6 +695,19 @@ def save_runtime_state(runtime: OtRuntime, db: Session, divergences: Optional[Li
         observed = item.get("observed_on")
         if not observed:
             continue
+        # A scenario held on the latest day yields the same divergence every
+        # tick; keep one row per distinct state instead of one per tick.
+        signature = (
+            str(observed)[:10],
+            item.get("official_outflow"),
+            item.get("scenario_outflow"),
+            item.get("scenario_gate_pct"),
+            item.get("reason"),
+        )
+        asset_key = int(item["asset_id"])
+        if _LAST_DIVERGENCE.get(asset_key) == signature:
+            continue
+        _LAST_DIVERGENCE[asset_key] = signature
         db.add(WaterOtDivergence(
             asset_id=int(item["asset_id"]),
             observed_on=observed if isinstance(observed, date) else date.fromisoformat(str(observed)[:10]),
@@ -684,36 +784,103 @@ def ot_report_section(runtime: Optional[OtRuntime] = None) -> Dict[str, Any]:
     return section
 
 
+def _ot_alert_key(rows: List[Dict[str, Any]]) -> tuple:
+    """What evaluate_ot_process acts on: which OT alerts should be open."""
+    from ot_runtime.series import ot_alert_candidates
+
+    return tuple(sorted(
+        (int(c["asset_id"]), c["alert_type"], bool(c.get("active")))
+        for c in ot_alert_candidates(rows)
+    ))
+
+
+def _evaluate_ot_alerts_if_changed(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Open/resolve OT alerts only when the set of active conditions changed.
+
+    Re-running it every tick cost a query per asset and alert type against the
+    remote database even when nothing had changed.
+    """
+    global _LAST_OT_ALERT_KEY
+    key = _ot_alert_key(rows)
+    if key == _LAST_OT_ALERT_KEY:
+        return None
+    from infrastructure.thresholds.engine import evaluate_ot_process
+
+    outcome = evaluate_ot_process(rows)
+    _LAST_OT_ALERT_KEY = key
+    return outcome
+
+
+def _reset_tick_memos() -> None:
+    global _LAST_OT_ALERT_KEY
+    _LAST_OT_ALERT_KEY = None
+    _LAST_TAG_VALUES.clear()
+    _LAST_DIVERGENCE.clear()
+
+
 def run_ot_tick(evaluate_thresholds: bool = True) -> Dict[str, Any]:
-    db = SessionLocal()
-    try:
-        seeded = seed_ot_catalog(db)
-        runtime = get_runtime(db=db)
-        result = runtime.tick()
-        persist_tick_tags(db, runtime, result.sim_time)
+    with _TICK_LOCK:
+        db = SessionLocal()
         try:
-            save_runtime_state(runtime, db, result.divergences)
-        except Exception as exc:
-            logger.warning("Soft OT state save skipped: %s", exc)
-        db.commit()
-        published = publish_soft_ot_readings(
-            result.published, evaluate_thresholds=evaluate_thresholds
-        )
-        if evaluate_thresholds:
+            seeded = seed_ot_catalog(db)
+            runtime = get_runtime(db=db)
+            cursor_before = runtime.cursor
+            result = runtime.tick()
+            tags_written = persist_tick_tags(db, runtime, result.sim_time)
             try:
-                from infrastructure.thresholds.engine import evaluate_ot_process
-                evaluate_ot_process(runtime.process_view())
+                save_runtime_state(runtime, db, result.divergences)
             except Exception as exc:
-                logger.warning("OT process alerts skipped: %s", exc)
-        return {
-            "seeded_devices": seeded,
-            "ticks": runtime.ticks,
-            "sim_time": result.sim_time.isoformat(),
-            "cursor": result.cursor,
-            "device_count": len(result.devices),
-            "publish": published,
-            "devices": result.devices,
-            "divergences": result.divergences,
-        }
-    finally:
-        db.close()
+                logger.warning("Soft OT state save skipped: %s", exc)
+            db.commit()
+            published = publish_soft_ot_readings(
+                result.published, db=db, evaluate_thresholds=evaluate_thresholds
+            )
+            alerts = None
+            if evaluate_thresholds:
+                try:
+                    alerts = _evaluate_ot_alerts_if_changed(runtime.process_view())
+                except Exception as exc:
+                    logger.warning("OT process alerts skipped: %s", exc)
+            coverage = runtime.coverage()
+            advanced = cursor_before is not None and runtime.cursor != cursor_before
+            return {
+                "seeded_devices": seeded,
+                "ticks": runtime.ticks,
+                "sim_time": result.sim_time.isoformat(),
+                "cursor": result.cursor,
+                "advanced": advanced,
+                "holding_latest": bool(coverage.get("holding_latest")),
+                "coverage": coverage,
+                "device_count": len(result.devices),
+                "tag_values_written": tags_written,
+                "publish": published,
+                "ot_alerts": alerts,
+                "devices": result.devices,
+                "divergences": result.divergences,
+            }
+        finally:
+            db.close()
+
+
+def rewind_ot_replay(db: Optional[Session] = None) -> Dict[str, Any]:
+    """Move the replay cursor back to the first official day.
+
+    Once the cursor reaches the latest day every tick holds there and nothing
+    changes on screen. Rewinding lets the demo step through the official days
+    again. Faults, setpoints and scenario modes are left as they are.
+    """
+    with _TICK_LOCK:
+        own = db is None
+        session = db or SessionLocal()
+        try:
+            runtime = get_runtime(db=session)
+            if not runtime.rewind():
+                return {"ok": False, "reason": "No official series loaded", "coverage": runtime.coverage()}
+            _reset_tick_memos()
+            save_runtime_state(runtime, session)
+            session.commit()
+            invalidate_flood_territory()
+            return {"ok": True, "cursor": runtime.cursor.isoformat(), "coverage": runtime.coverage()}
+        finally:
+            if own:
+                session.close()

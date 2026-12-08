@@ -518,6 +518,11 @@ export const waterApi = {
     return data
   },
 
+  rewindOtReplay: async (): Promise<any> => {
+    const { data } = await waterClient.post('/ot/replay/rewind')
+    return data
+  },
+
   otSetpoint: async (assetId: number, value: number, tag = 'AO.gate_cmd_pct'): Promise<any> => {
     const { data } = await waterClient.post('/ot/hmi/setpoint', {
       asset_id: assetId,

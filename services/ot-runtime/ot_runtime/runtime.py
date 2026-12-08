@@ -172,6 +172,17 @@ class OtRuntime:
     def series_loaded(self) -> bool:
         return bool(self._dates)
 
+    def rewind(self) -> bool:
+        """Return the replay cursor to the first official day."""
+        if not self._dates:
+            return False
+        self.cursor = self._dates[0]
+        self._prev_level.clear()
+        self.divergences.clear()
+        self._seed_routes()
+        self._sync_track_assets()
+        return True
+
     def coverage(self) -> Dict[str, Any]:
         return {
             "days": len(self._dates),
