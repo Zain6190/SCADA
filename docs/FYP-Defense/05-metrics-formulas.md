@@ -88,7 +88,7 @@ Flood predictors (`model_metadata.json`, 44 regressors):
 
 | Statistic | Value |
 |-----------|-------|
-| Average R² (all assets × horizons) | 0.4824 |
+| Average R² (all assets × horizons) | 0.5235 |
 | Best | Tarbela 3-day R² 0.8663 (MAE 15,508 cusecs) |
 | Short horizon 3-day | typically 0.4–0.87 |
 | Long horizon 30-day | degrades; worst −0.0032 (Panjnad) → status REJECTED |

@@ -305,7 +305,10 @@ function PredictionCard({
           ) : isError ? (
             <ErrorState onRetry={() => refetch()} />
           ) : !pred ? (
-            <EmptyState title="No model" message="Train models first." />
+            <EmptyState
+              title="No forecast available"
+              message="The model needs at least 10 official readings from the last 60 days for this asset. Check IRSA/FFD ingestion, or retrain if model files are missing."
+            />
           ) : (
             <>
               <PredictionDetails pred={pred} status={status} />

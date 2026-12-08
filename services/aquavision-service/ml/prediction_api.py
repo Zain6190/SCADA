@@ -19,6 +19,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _json_safe(value):
+    """Recursively convert numpy scalars/arrays so FastAPI can serialise them.
+
+    Training metrics come back with numpy.float32/int64 values, which made
+    POST /ml/train fail with PydanticSerializationError (HTTP 500).
+    """
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if hasattr(value, "tolist") and not isinstance(value, (str, bytes)):
+        return value.tolist()
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
+        return value.item()
+    return value
+
+
 def _regenerate_model_metadata():
     """Try to regenerate model_metadata.json after training."""
     try:
@@ -253,7 +270,7 @@ def trigger_training(
 
     return TrainResponse(
         models_trained=len(results),
-        results=results,
+        results=_json_safe(results),
     )
 
 
@@ -416,7 +433,7 @@ def train_anomaly_detectors(session: Session = Depends(get_session)):
 
     return AnomalyTrainResponse(
         models_trained=len(results),
-        results=results,
+        results=_json_safe(results),
     )
 
 
@@ -528,7 +545,7 @@ def train_flood_classifiers():
 
     return {
         "models_trained": trained,
-        "results": results,
+        "results": _json_safe(results),
     }
 
 

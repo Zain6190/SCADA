@@ -54,7 +54,7 @@ Cross-references: `docs/ARCHITECTURE.md`, `docs/prediction-module-guide.md`.
 | | |
 |---|---|
 | Tests | 436 passed, 1 skipped · live API 22/22 · type-check clean |
-| Models | 44 flood regressors (`xgb-flood-v1.2`), avg R² **0.4824**; best Tarbela 3-day **0.8663** |
+| Models | 44 flood regressors (`xgb-flood-v1.2`), avg R² **0.5235**; best Tarbela 3-day **0.8663** |
 | WAI model | blend R² **0.5248**, skill **+0.041** vs persistence (pure regressor 0.4675 — trails) |
 | Anomaly | IsolationForest per asset, `iforest-v1.0`, **EXPERIMENTAL**, summary ~1.6 s (was 58 s) |
 | Alerts | 59 total: 32 WAI_SEVERE, 21 HIGH_ET, 6 RAINFALL_DEFICIT · SLA scan 5-min |

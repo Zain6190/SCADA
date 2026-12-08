@@ -90,6 +90,6 @@ Manual triggers: `POST /water/ml/train` (per-asset), admin validation pages.
 python -m pytest tests -q           # 436 passed, 1 skipped (services/aquavision-service)
 ```
 
-Headline live numbers (2026-10-05): flood predictors average R² = 0.4824 across 44
+Headline live numbers (2026-12-08 retrain): flood predictors average R² = 0.5235 across 44
 models; Tarbela 3-day R² = 0.8663; RTU skill vs persistence 0.31/0.07/0.02 per site;
 PLC attack detector ROC-AUC = 0.7568. Full metric definitions in `05-metrics-formulas.md`.

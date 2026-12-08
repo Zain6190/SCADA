@@ -55,7 +55,7 @@ regressors (`xgb-flood-v1.2`, `n_estimators=500, max_depth=4`,
 high-flow regressors.
 
 **Q9. What accuracy do you claim?**
-Average R² 0.4824 across the 44 regressors; Tarbela 3-day R² 0.8663 (MAE 15,508 cusecs);
+Average R² 0.5235 across the 44 regressors; Tarbela 3-day R² 0.8663 (MAE 15,508 cusecs);
 accuracy degrades with horizon (30-day worst: −0.003). We quote per-horizon numbers,
 not a single figure.
 
@@ -144,6 +144,6 @@ running the four verification steps in `11-docker-scripts.md §5`.
 | API / UI | `localhost:8100/docs` / `localhost:3000` (admin/admin123) |
 | Tests | 436 passed, 1 skipped; 22/22 live API checks |
 | Models | 44 flood regressors + 30 classifiers/high-flow + 11 anomaly IF + WAI v1.1 |
-| Headline metrics | flood avg R² 0.4824; WAI blend R² 0.5248 (skill +0.041); RTU skill 0.31; OT AUC 0.757 |
+| Headline metrics | flood avg R² 0.5235; WAI blend R² 0.5248 (skill +0.041); RTU skill 0.31; OT AUC 0.757 |
 | Alerts | 59 (32 WAI_SEVERE, 21 HIGH_ET, 6 RAINFALL_DEFICIT); SLA scan 5-min |
 | Users | 35 accounts across 7 roles, 18 permissions |
