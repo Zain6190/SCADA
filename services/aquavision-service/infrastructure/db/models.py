@@ -418,8 +418,8 @@ class WaterAssetThreshold(Base):
     inflow_rise_warning_6h: Mapped[Optional[float]] = mapped_column(Numeric)
 
     # Data staleness
-    stale_hours_warning: Mapped[int] = mapped_column(Integer, default=48)
-    stale_hours_critical: Mapped[int] = mapped_column(Integer, default=72)
+    stale_hours_warning: Mapped[int] = mapped_column(Integer, default=72)  # daily bulletins publish next day: 25-50h is normal
+    stale_hours_critical: Mapped[int] = mapped_column(Integer, default=96)
 
     # Metadata
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

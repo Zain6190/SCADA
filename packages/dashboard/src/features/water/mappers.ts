@@ -195,6 +195,7 @@ export function mapOperationalNote(raw: any): OperationalNoteVM {
     assetId: raw.asset_id,
     note: raw.note,
     createdByUserId: raw.created_by_user_id,
+    createdByName: raw.created_by_name ?? null,
     createdAt: raw.created_at,
   }
 }

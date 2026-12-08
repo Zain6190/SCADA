@@ -273,6 +273,7 @@ export interface OperationalNoteVM {
   assetId: number
   note: string
   createdByUserId: string
+  createdByName?: string | null
   createdAt: string
 }
 

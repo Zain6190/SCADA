@@ -15,8 +15,11 @@ from infrastructure.audit import log_security_event, write_audit
 from infrastructure.auth.jwt import create_token
 from infrastructure.auth.rbac import (
     decode_user_id,
+    get_active_scopes_bulk,
     get_permissions,
+    get_permissions_bulk,
     get_region_scope,
+    region_scope_from_scopes,
     get_user_roles,
     oauth2_scheme,
     require_admin,
@@ -99,14 +102,29 @@ def _check_access_allowed(user: User) -> None:
         )
 
 
-def _user_payload(user: User, db) -> dict:
-    """Serialise a user with role names + permissions + geographic scope."""
-    roles = db.execute(
-        select(Role.name)
-        .join(UserRole, UserRole.role_id == Role.id)
-        .where(UserRole.user_id == user.id)
-    ).scalars().all()
-    scope = get_region_scope(user.id, db)
+def _user_payload(
+    user: User,
+    db,
+    *,
+    roles: list[str] | None = None,
+    permissions: list[str] | None = None,
+    scope: dict | None = None,
+) -> dict:
+    """Serialise a user with role names + permissions + geographic scope.
+
+    roles / permissions / scope may be passed pre-loaded (list_users batches
+    them); otherwise each is queried for this single user.
+    """
+    if roles is None:
+        roles = db.execute(
+            select(Role.name)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .where(UserRole.user_id == user.id)
+        ).scalars().all()
+    if scope is None:
+        scope = get_region_scope(user.id, db)
+    if permissions is None:
+        permissions = get_permissions(user.id, db)
     return {
         "id": user.id,
         "username": user.email.split("@")[0],
@@ -121,7 +139,7 @@ def _user_payload(user: User, db) -> dict:
             user.access_requested_at.isoformat() if user.access_requested_at else None
         ),
         "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
-        "permissions": get_permissions(user.id, db),
+        "permissions": permissions,
         "region_scope": scope,
         "region_ids": scope["region_ids"],
     }
@@ -453,7 +471,29 @@ def list_users(admin: User = Depends(require_admin), db=Depends(get_session)):
     users = db.execute(
         select(User).order_by(User.created_at.desc())
     ).scalars().all()
-    return [_user_payload(u, db) for u in users]
+    # Batch roles / permissions / scopes: one query each instead of ~6 round
+    # trips per user (39 users took ~35 s against the remote database).
+    ids = [u.id for u in users]
+    roles_by_user: dict[int, list[str]] = {uid: [] for uid in ids}
+    if ids:
+        for uid, name in db.execute(
+            select(UserRole.user_id, Role.name)
+            .join(Role, UserRole.role_id == Role.id)
+            .where(UserRole.user_id.in_(ids))
+        ).all():
+            roles_by_user[uid].append(name)
+    perms_by_user = get_permissions_bulk(ids, db)
+    scopes_by_user = get_active_scopes_bulk(ids, db)
+    return [
+        _user_payload(
+            u,
+            db,
+            roles=roles_by_user.get(u.id, []),
+            permissions=perms_by_user.get(u.id, []),
+            scope=region_scope_from_scopes(scopes_by_user.get(u.id, []), db),
+        )
+        for u in users
+    ]
 
 
 def _user_before(user: User, db) -> dict:

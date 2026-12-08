@@ -110,7 +110,48 @@ def get_region_scope(user_id: int, db) -> dict:
       region_ids (list)   Explicit allowed region ids; None means NATIONAL.
       restricted (bool)   True when the user is restricted to a subset.
     """
-    scopes = get_active_scopes(user_id, db)
+    return region_scope_from_scopes(get_active_scopes(user_id, db), db)
+
+
+def get_active_scopes_bulk(user_ids: List[int], db) -> dict[int, List[UserRegionScope]]:
+    """Active scopes for many users in ONE query (same filter as get_active_scopes)."""
+    out: dict[int, List[UserRegionScope]] = {uid: [] for uid in user_ids}
+    if not user_ids:
+        return out
+    now = datetime.now(UTC)
+    rows = db.execute(
+        select(UserRegionScope).where(
+            UserRegionScope.user_id.in_(user_ids),
+            UserRegionScope.is_active.is_(True),
+            or_(
+                UserRegionScope.expires_at.is_(None),
+                UserRegionScope.expires_at > now,
+            ),
+        )
+    ).scalars().all()
+    for row in rows:
+        out.setdefault(row.user_id, []).append(row)
+    return out
+
+
+def get_permissions_bulk(user_ids: List[int], db) -> dict[int, List[str]]:
+    """Permission names per user in ONE query (same joins as get_permissions)."""
+    out: dict[int, List[str]] = {uid: [] for uid in user_ids}
+    if not user_ids:
+        return out
+    rows = db.execute(
+        select(UserRole.user_id, Permission.name)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .join(UserRole, UserRole.role_id == RolePermission.role_id)
+        .where(UserRole.user_id.in_(user_ids))
+    ).all()
+    for uid, name in rows:
+        out.setdefault(uid, []).append(name)
+    return out
+
+
+def region_scope_from_scopes(scopes: List[UserRegionScope], db) -> dict:
+    """Scope object for an already-loaded list of active scopes (fail-closed)."""
     if not scopes:
         return {
             "access": False,

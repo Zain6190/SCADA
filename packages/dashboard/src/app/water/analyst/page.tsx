@@ -185,7 +185,18 @@ function HorizonDropdown({
   const rain = forecast?.rainfall
   const ci = discharge?.ci_method ? CI_METHOD_LABELS[discharge.ci_method] : undefined
   const dischargeText = discharge?.value_m3s != null ? `${fmtNumber(discharge.value_m3s, 0)} m³/s` : '—'
-  const confidenceText = forecast?.confidence != null ? `${(forecast.confidence * 100).toFixed(0)}% confidence` : '—'
+  // confidence = max(0, 1 - MAPE/100) over real, scored past forecasts.
+  // Zero means the measured error is >= 100 %, not that the model is missing.
+  const conf = forecast?.confidence
+  const lowConfidence = conf != null && conf < 0.2
+  const confidenceText =
+    conf == null ? 'Not yet validated' : lowConfidence ? `Low confidence (${(conf * 100).toFixed(0)}%)` : `${(conf * 100).toFixed(0)}% confidence`
+  const confidenceTitle =
+    conf == null
+      ? 'No scored past forecasts for this horizon yet.'
+      : `Accuracy = 1 − mean absolute % error of past forecasts scored against official readings.${
+          lowConfidence ? ' Past errors exceed 80 % here (common at barrages in the low-flow season) — treat the value as indicative only.' : ''
+        }`
 
   return (
     <details className="group overflow-hidden rounded-xl border border-line bg-surface">
@@ -198,7 +209,7 @@ function HorizonDropdown({
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {stress && <Badge tone={stressTone(stress.category)}>{stress.category}</Badge>}
           {flood && <Badge tone={floodTone(flood.category)}>{flood.category}</Badge>}
-          <span className="text-xs text-ink-subtle">{confidenceText}</span>
+          <span className={`text-xs ${lowConfidence ? 'font-medium text-warn' : 'text-ink-subtle'}`} title={confidenceTitle}>{confidenceText}</span>
         </span>
       </summary>
 
