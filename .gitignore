@@ -89,3 +89,6 @@ packages/dashboard/out/
 
 # UI smoke-test output
 e2e-results/
+
+# Vercel CLI link
+.vercel

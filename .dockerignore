@@ -31,3 +31,9 @@ data
 **/*.pkl
 **/*.png
 **/*.jpg
+
+# AquaVision trained models must ship in the image too: Railway/cloud builds
+# have no volume mount (local compose mounts these folders over the image).
+!services/aquavision-service/models/**/*.joblib
+!services/aquavision-service/models/**/*.pkl
+!services/aquavision-service/data/models/**

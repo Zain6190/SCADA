@@ -1,0 +1,8 @@
+node_modules
+.next
+out
+tsconfig.tsbuildinfo
+Dockerfile
+nginx.conf
+.env*.local
+.vercel
