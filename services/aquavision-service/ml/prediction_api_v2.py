@@ -35,6 +35,40 @@ def _require_data(result) -> None:
         )
 
 
+def is_placeholder_forecast(result) -> bool:
+    """True for _empty_prediction rows (WAI 50 / Moderate / discharge 0)."""
+    metadata = getattr(result, "model_metadata", None) or {}
+    return metadata.get("status") == "NO_DATA"
+
+
+def partition_real_forecasts(results):
+    """Drop NO_DATA placeholders. WAI scores omit the unscored 'No Data' sentinel.
+
+    Returns (real_results, wai_scores, alerts). An empty score list means
+    there is no WAI to average — callers must not substitute 50.
+    """
+    real = []
+    wai_scores = []
+    alerts = []
+    for result in results:
+        if is_placeholder_forecast(result):
+            continue
+        real.append(result)
+        forecast = (getattr(result, "predictions", None) or {}).get("7_day")
+        stress = getattr(forecast, "water_stress", None) if forecast is not None else None
+        if stress is not None and getattr(stress, "category", None) != "No Data":
+            wai_scores.append(float(stress.value))
+        alerts.extend(getattr(result, "alerts", None) or [])
+    return real, wai_scores, alerts
+
+
+def mean_wai(scores) -> Optional[float]:
+    """Mean WAI, or None when there is nothing real to average."""
+    if not scores:
+        return None
+    return sum(scores) / len(scores)
+
+
 # ─── Pydantic Response Models ────────────────────────────────────────────────
 
 class DischargeResponse(BaseModel):
@@ -101,15 +135,15 @@ class PredictionResponse(BaseModel):
 
 class ProvincePrediction(BaseModel):
     province: str
-    wai_score: int
-    category: str
+    wai_score: Optional[int] = None
+    category: Optional[str] = None
     assets: List[PredictionResponse]
 
 
 class NationalOverviewResponse(BaseModel):
     timestamp: str
-    national_wai: float
-    national_status: str
+    national_wai: Optional[float] = None
+    national_status: Optional[str] = None
     provinces: List[ProvincePrediction]
     critical_alerts: List[AlertResponse]
     assets_monitored: int
@@ -318,44 +352,54 @@ def _build_overview(session: Session):
             lambda j: _overview_predict(j[0], j[1], j[2]), jobs))
     by_asset = {j[0]: r for j, r in zip(jobs, results) if r is not None}
 
+    from domain.water_classifier import classify_severity
+
     provinces = []
     all_alerts = []
-    from domain.water_classifier import classify_severity
+    assets_monitored = 0
 
     for province, prov_assets in province_assets.items():
         asset_predictions = []
         wai_scores = []
+        alerts = []
         for asset in prov_assets:
             res = by_asset.get(asset.id)
             if res is None:
                 continue
-            asset_predictions.append(res["pred"])
-            if res["wai"] is not None:
+            pred = res["pred"]
+            meta = pred.get("model_metadata") or {}
+            if meta.get("status") == "NO_DATA":
+                continue
+            asset_predictions.append(pred)
+            stress = ((pred.get("predictions") or {}).get("7_day") or {}).get("water_stress") or {}
+            if res["wai"] is not None and stress.get("category") != "No Data":
                 wai_scores.append(res["wai"])
-            all_alerts.extend(res["alerts"])
+            alerts.extend(res["alerts"] or [])
 
-        avg_wai = sum(wai_scores) / len(wai_scores) if wai_scores else 50
+        if not asset_predictions:
+            continue
+
+        avg_wai = mean_wai(wai_scores)
         provinces.append(ProvincePrediction(
             province=province,
-            wai_score=int(avg_wai),
-            category=classify_severity(avg_wai),
+            wai_score=int(round(avg_wai)) if avg_wai is not None else None,
+            category=classify_severity(avg_wai) if avg_wai is not None else None,
             assets=asset_predictions,
         ))
+        all_alerts.extend(alerts)
+        assets_monitored += len(asset_predictions)
 
-    # National WAI
-    all_wai = [p.wai_score for p in provinces]
-    national_wai = sum(all_wai) / len(all_wai) if all_wai else 50
+    national_wai = mean_wai([p.wai_score for p in provinces if p.wai_score is not None])
 
-    # Filter critical alerts
     critical_alerts = [a for a in all_alerts if a.get("level") in ("CRITICAL", "HIGH")]
 
     return NationalOverviewResponse(
         timestamp=datetime.utcnow().isoformat(),
-        national_wai=round(national_wai, 1),
-        national_status=classify_severity(national_wai),
+        national_wai=round(national_wai, 1) if national_wai is not None else None,
+        national_status=classify_severity(national_wai) if national_wai is not None else None,
         provinces=provinces,
         critical_alerts=critical_alerts,
-        assets_monitored=len(assets),
+        assets_monitored=assets_monitored,
     )
 
 
