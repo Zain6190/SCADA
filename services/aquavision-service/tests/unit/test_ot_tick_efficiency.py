@@ -140,6 +140,29 @@ class TestAlertEvaluationSkip(unittest.TestCase):
         self.assertIsNone(persist._LAST_OT_ALERT_KEY)
 
 
+class TestOtProcessAlerts(unittest.TestCase):
+    """evaluate_ot_process: one lookup for open alerts, no flood model."""
+
+    def test_one_lookup_and_no_flood_classification(self):
+        from infrastructure.thresholds import engine
+
+        open_alert = SimpleNamespace(id=7, asset_id=4, alert_type="OT_SCENARIO", status="NEW", resolved_at=None)
+        db = mock.MagicMock()
+        db.execute.return_value.scalars.return_value = [open_alert]
+        candidates = [
+            {"asset_id": 4, "alert_type": "OT_SCENARIO", "active": False},
+            {"asset_id": 4, "alert_type": "OT_INTERLOCK", "active": True, "severity": "Warning", "message": "m"},
+            {"asset_id": 5, "alert_type": "OT_INTERLOCK", "active": False},
+        ]
+        with mock.patch("ot_runtime.series.ot_alert_candidates", return_value=candidates), \
+                mock.patch.object(engine, "_create_alert") as create:
+            outcome = engine.evaluate_ot_process([], db=db)
+        self.assertEqual(db.execute.call_count, 1)
+        self.assertEqual(outcome, {"created": 1, "resolved": 1})
+        self.assertEqual(open_alert.status, engine.STATUS_RESOLVED)
+        self.assertIs(create.call_args.kwargs.get("classify_flood"), False)
+
+
 class TestAutoTickDefault(unittest.TestCase):
     def test_auto_tick_is_off_by_default(self):
         from config.settings import Settings

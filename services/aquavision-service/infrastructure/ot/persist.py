@@ -6,9 +6,11 @@ import sys
 import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import and_, func, or_, select, text
+from types import SimpleNamespace
+
+from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from infrastructure.db.engine import SessionLocal
@@ -54,6 +56,16 @@ _LAST_TAG_VALUES: Dict[str, Dict[str, float]] = {}
 _LAST_DIVERGENCE: Dict[int, tuple] = {}
 # Serialises ticks: the button and the optional auto-tick share one runtime.
 _TICK_LOCK = threading.Lock()
+# Fixed per process: SOFT_OT source id and the catalog's device/tag ids.
+_SOURCE_ID: Optional[int] = None
+_CATALOG_IDS: Optional[Dict[str, Tuple[int, Dict[str, int]]]] = None
+# (asset_id, observed_at) pairs this process knows are already stored.
+_PUBLISHED_KEYS: set = set()
+# Last runtime state / per-device columns saved, so an unchanged tick skips them.
+_LAST_SAVED_STATE: Optional[Dict[str, Any]] = None
+_LAST_DEVICE_COLUMNS: Dict[str, tuple] = {}
+# True once this process knows runtime-state row 1 exists.
+_STATE_ROW_EXISTS = False
 
 
 def get_runtime(db: Optional[Session] = None, auto_anchor: bool = True) -> OtRuntime:
@@ -202,6 +214,42 @@ def reanchor_soft_ot_from_ingest(reason: str = "official-ingest") -> Dict[str, A
         return {"applied": False, "error": str(exc)}
 
 
+def _source_id(db: Session) -> int:
+    """SOFT_OT source id, looked up once per process."""
+    global _SOURCE_ID
+    if _SOURCE_ID is None:
+        _SOURCE_ID = int(_source(db).id)
+    return _SOURCE_ID
+
+
+def _catalog_ids(db: Session) -> Dict[str, Tuple[int, Dict[str, int]]]:
+    """device_code -> (device_id, {tag name: tag id}), loaded once per process.
+
+    The catalog is fixed in code, so the ids never change while the API runs;
+    re-reading them cost two round trips to the remote database every tick.
+    """
+    global _CATALOG_IDS
+    if _CATALOG_IDS is None:
+        devices = {
+            code: device_id
+            for device_id, code in db.execute(
+                select(WaterOtDevice.id, WaterOtDevice.device_code).where(
+                    WaterOtDevice.device_code.in_([s.device_code for s in DEVICE_CATALOG])
+                )
+            )
+        }
+        tags: Dict[int, Dict[str, int]] = {}
+        if devices:
+            for tag_id, device_id, name in db.execute(
+                select(WaterOtTag.id, WaterOtTag.device_id, WaterOtTag.name).where(
+                    WaterOtTag.device_id.in_(list(devices.values()))
+                )
+            ):
+                tags.setdefault(device_id, {})[name] = tag_id
+        _CATALOG_IDS = {code: (device_id, tags.get(device_id, {})) for code, device_id in devices.items()}
+    return _CATALOG_IDS
+
+
 def _source(db: Session) -> WaterSource:
     source = db.execute(
         select(WaterSource).where(WaterSource.authority == SOFT_OT_AUTHORITY)
@@ -288,6 +336,8 @@ def seed_ot_catalog(db: Optional[Session] = None, force: bool = False) -> int:
             count += 1
         db.commit()
         _CATALOG_SEEDED = count
+        global _CATALOG_IDS
+        _CATALOG_IDS = None  # reload ids lazily; seeding may have added rows
         return count
     finally:
         if own:
@@ -307,26 +357,31 @@ def publish_soft_ot_readings(
     errors: List[str] = []
     ids: List[int] = []
     try:
-        source = _source(db)
-        # One lookup for every (asset, timestamp) this tick would write, not one
-        # query per reading. Holding the latest official day repeats the same
-        # timestamps, so most ticks are all duplicates.
-        seen = set()
-        if readings:
-            seen = {
-                (int(asset_id), observed_at)
-                for asset_id, observed_at in db.execute(
-                    select(WaterObservation.asset_id, WaterObservation.observed_at).where(
-                        WaterObservation.source_id == source.id,
-                        WaterObservation.asset_id.in_({r.asset_id for r in readings}),
-                        WaterObservation.observed_at.in_({r.observed_at for r in readings}),
+        keys = {(int(r.asset_id), r.observed_at) for r in readings}
+        # Holding the latest official day repeats the same timestamps every
+        # tick. When this process already stored all of them, skip the lookup.
+        if keys and keys <= _PUBLISHED_KEYS:
+            seen = set(keys)
+        else:
+            source_id = _source_id(db)
+            # One lookup for every (asset, timestamp) this tick would write,
+            # not one query per reading.
+            seen = set()
+            if readings:
+                seen = {
+                    (int(asset_id), observed_at)
+                    for asset_id, observed_at in db.execute(
+                        select(WaterObservation.asset_id, WaterObservation.observed_at).where(
+                            WaterObservation.source_id == source_id,
+                            WaterObservation.asset_id.in_({r.asset_id for r in readings}),
+                            WaterObservation.observed_at.in_({r.observed_at for r in readings}),
+                        )
                     )
-                )
-            }
+                }
         new_rows: List[WaterObservation] = []
         for r in readings:
-            key = (int(r.asset_id), r.observed_at)
-            if key in seen:
+            reading_key = (int(r.asset_id), r.observed_at)
+            if reading_key in seen:
                 rejected += 1
                 errors.append(f"Duplicate SOFT_OT reading asset={r.asset_id} at {r.observed_at}")
                 continue
@@ -334,15 +389,15 @@ def publish_soft_ot_readings(
             origin = getattr(r, "data_origin", None) or SOFT_OT_ORIGIN
             status = SOFT_OT_STATUS if origin == SOFT_OT_ORIGIN else origin
             di_bits = []
-            for key in ("comms_ok", "power_ok", "limit_open", "limit_closed", "actuator_fault", "freeze"):
-                if key in extras:
-                    di_bits.append(f"{key}={1 if extras[key] else 0}")
+            for flag in ("comms_ok", "power_ok", "limit_open", "limit_closed", "actuator_fault", "freeze"):
+                if flag in extras:
+                    di_bits.append(f"{flag}={1 if extras[flag] else 0}")
             notes = r.notes
             if di_bits:
                 notes = f"{notes}; di:{','.join(di_bits)}"
             obs = WaterObservation(
                 asset_id=r.asset_id,
-                source_id=source.id,
+                source_id=_source_id(db),
                 observed_at=r.observed_at,
                 water_level_ft=r.water_level_ft,
                 inflow_cusecs=r.inflow_cusecs,
@@ -360,12 +415,16 @@ def publish_soft_ot_readings(
             )
             db.add(obs)
             new_rows.append(obs)
-            seen.add(key)
+            seen.add(reading_key)
             accepted += 1
         if new_rows:
             db.flush()
             ids.extend(obs.id for obs in new_rows)
         db.commit()
+        # Every key of this tick is now known to be stored.
+        if len(_PUBLISHED_KEYS) > 5000:
+            _PUBLISHED_KEYS.clear()
+        _PUBLISHED_KEYS.update(keys)
     except Exception:
         db.rollback()
         raise
@@ -373,34 +432,21 @@ def publish_soft_ot_readings(
         if own:
             db.close()
 
-    if accepted > 0 and evaluate_thresholds:
-        try:
-            from infrastructure.thresholds.engine import evaluate_all_assets
-            evaluate_all_assets()
-        except Exception as exc:
-            logger.warning("Threshold evaluation after SOFT_OT publish failed: %s", exc)
-
+    # No threshold re-evaluation here. The engine reads only official IRSA/FFD
+    # rows (official_observation_clause excludes SOFT_OT), so running it after a
+    # Soft OT publish re-checked unchanged data for every asset and made each
+    # tick take 8-19s. OT conditions are alerted by evaluate_ot_process instead.
+    # `evaluate_thresholds` is kept for callers and has no effect.
     return {"accepted": accepted, "rejected": rejected, "errors": errors, "observation_ids": ids}
-
-
-def _devices_by_code(db: Session) -> Dict[str, WaterOtDevice]:
-    return {
-        d.device_code: d
-        for d in db.execute(
-            select(WaterOtDevice).where(
-                WaterOtDevice.device_code.in_([s.device_code for s in DEVICE_CATALOG])
-            )
-        ).scalars()
-    }
 
 
 def _write_tag_values(
     db: Session,
-    device: WaterOtDevice,
+    device: Any,
     values: Dict[str, float],
     quality: str,
     when: datetime,
-    tags: Optional[Dict[str, WaterOtTag]] = None,
+    tags: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Write the tag values that changed since this process last wrote them.
 
@@ -416,12 +462,12 @@ def _write_tag_values(
     written = 0
     for name, value in values.items():
         tag = tags.get(name)
-        if not tag or value is None:
+        if tag is None or value is None:
             continue
         if name in last and last[name] == value:
             continue
         db.add(WaterOtTagValue(
-            tag_id=tag.id,
+            tag_id=tag if isinstance(tag, int) else tag.id,
             value=value,
             quality=quality,
             observed_at=when,
@@ -432,18 +478,16 @@ def _write_tag_values(
 
 
 def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> int:
-    devices = _devices_by_code(db)
-    tags_by_device: Dict[int, Dict[str, WaterOtTag]] = {}
-    if devices:
-        for tag in db.execute(
-            select(WaterOtTag).where(WaterOtTag.device_id.in_([d.id for d in devices.values()]))
-        ).scalars():
-            tags_by_device.setdefault(tag.device_id, {})[tag.name] = tag
+    catalog = _catalog_ids(db)
     written = 0
+    comms_changes: Dict[int, bool] = {}
     for spec in DEVICE_CATALOG:
-        device = devices.get(spec.device_code)
-        if not device:
+        entry = catalog.get(spec.device_code)
+        if entry is None:
             continue
+        device_id, tag_ids = entry
+        device = SimpleNamespace(id=device_id, device_code=spec.device_code)
+        comms_ok = True
         ai = runtime.plant.as_ai(spec.asset_id)
         values: Dict[str, float] = {
             "AI.level_ft": ai["level_ft"],
@@ -457,7 +501,7 @@ def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> int:
             rtu = runtime.rtus[spec.asset_id]
             values["DI.comms_ok"] = 0.0 if rtu.comms_down else 1.0
             values["DI.power_ok"] = 0.0 if rtu.power_fail else 1.0
-            device.comms_ok = not rtu.comms_down
+            comms_ok = not rtu.comms_down
         if spec.asset_id in runtime.plcs:
             plc = runtime.plcs[spec.asset_id]
             values["AI.gate_pos_pct"] = plc.gate_pos_pct
@@ -467,10 +511,23 @@ def persist_tick_tags(db: Session, runtime: OtRuntime, when: datetime) -> int:
             values["DI.actuator_fault"] = 1.0 if plc.jammed else 0.0
             values["DI.comms_ok"] = 0.0 if plc.comms_down else 1.0
             values["DO.gate_enable"] = 0.0 if plc.comms_down or plc.jammed else 1.0
-            device.comms_ok = not plc.comms_down
-        device.last_scan_at = when
-        written += _write_tag_values(
-            db, device, values, "VALID", when, tags=tags_by_device.get(device.id, {})
+            comms_ok = not plc.comms_down
+        if _LAST_DEVICE_COLUMNS.get(f"comms:{spec.device_code}") != comms_ok:
+            comms_changes[device_id] = comms_ok
+            _LAST_DEVICE_COLUMNS[f"comms:{spec.device_code}"] = comms_ok
+        written += _write_tag_values(db, device, values, "VALID", when, tags=tag_ids)
+    # One statement for every device's scan time instead of loading and
+    # updating each device row; comms only where it changed.
+    device_ids = [device_id for device_id, _ in catalog.values()]
+    if device_ids:
+        db.execute(
+            update(WaterOtDevice)
+            .where(WaterOtDevice.id.in_(device_ids))
+            .values(last_scan_at=when)
+        )
+    for device_id, comms_ok in comms_changes.items():
+        db.execute(
+            update(WaterOtDevice).where(WaterOtDevice.id == device_id).values(comms_ok=comms_ok)
         )
     return written
 
@@ -672,25 +729,62 @@ def restore_runtime_state(runtime: OtRuntime, db: Optional[Session] = None) -> b
 
 
 def save_runtime_state(runtime: OtRuntime, db: Session, divergences: Optional[List[Dict[str, Any]]] = None) -> None:
+    global _LAST_SAVED_STATE, _STATE_ROW_EXISTS
     state = runtime.export_state()
-    row = db.get(WaterOtRuntimeState, 1)
-    if row is None:
-        row = WaterOtRuntimeState(id=1)
-        db.add(row)
-    row.cursor_date = runtime.cursor
-    row.state_json = state
-    row.updated_at = datetime.now(timezone.utc)
-    devices = _devices_by_code(db)
-    for spec in DEVICE_CATALOG:
-        device = devices.get(spec.device_code)
-        if device is None:
-            continue
-        device.control_mode = runtime.modes.get(spec.asset_id, "TRACK")
-        plc = runtime.plcs.get(spec.asset_id)
-        if plc is not None:
-            device.gate_cmd_pct = plc.gate_cmd_pct
-        flags = (state.get("faults") or {}).get(str(spec.asset_id)) or []
-        device.fault_state = ",".join(flags) or None
+    # Holding the latest day with no operator action leaves the state as it
+    # was; re-saving it cost several round trips to the remote database.
+    if state != _LAST_SAVED_STATE:
+        now = datetime.now(timezone.utc)
+        if _STATE_ROW_EXISTS:
+            db.execute(
+                update(WaterOtRuntimeState)
+                .where(WaterOtRuntimeState.id == 1)
+                .values(cursor_date=runtime.cursor, state_json=state, updated_at=now)
+            )
+        else:
+            row = db.get(WaterOtRuntimeState, 1)
+            if row is None:
+                row = WaterOtRuntimeState(id=1)
+                db.add(row)
+            row.cursor_date = runtime.cursor
+            row.state_json = state
+            row.updated_at = now
+            _STATE_ROW_EXISTS = True
+        catalog = _catalog_ids(db)
+        changed: Dict[int, tuple] = {}
+        changed_codes: Dict[str, tuple] = {}
+        for spec in DEVICE_CATALOG:
+            entry = catalog.get(spec.device_code)
+            if entry is None:
+                continue
+            plc = runtime.plcs.get(spec.asset_id)
+            flags = (state.get("faults") or {}).get(str(spec.asset_id)) or []
+            columns = (
+                runtime.modes.get(spec.asset_id, "TRACK"),
+                None if plc is None else plc.gate_cmd_pct,
+                ",".join(flags) or None,
+            )
+            if _LAST_DEVICE_COLUMNS.get(spec.device_code) == columns:
+                continue
+            changed[entry[0]] = columns
+            changed_codes[spec.device_code] = columns
+        if changed:
+            # One UPDATE for every changed device; tracked gates move each day.
+            ids = list(changed)
+            gates = {i: c[1] for i, c in changed.items() if c[1] is not None}
+            values: Dict[str, Any] = {
+                "control_mode": case({i: c[0] for i, c in changed.items()}, value=WaterOtDevice.id),
+                "fault_state": case(
+                    {i: c[2] for i, c in changed.items()},
+                    value=WaterOtDevice.id,
+                    else_=WaterOtDevice.fault_state,
+                ),
+            }
+            if gates:
+                values["gate_cmd_pct"] = case(gates, value=WaterOtDevice.id, else_=WaterOtDevice.gate_cmd_pct)
+            db.execute(update(WaterOtDevice).where(WaterOtDevice.id.in_(ids)).values(**values))
+            _LAST_DEVICE_COLUMNS.update(changed_codes)
+        _LAST_SAVED_STATE = state
     for item in divergences or []:
         observed = item.get("observed_on")
         if not observed:
@@ -794,7 +888,7 @@ def _ot_alert_key(rows: List[Dict[str, Any]]) -> tuple:
     ))
 
 
-def _evaluate_ot_alerts_if_changed(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _evaluate_ot_alerts_if_changed(rows: List[Dict[str, Any]], db: Optional[Session] = None) -> Optional[Dict[str, Any]]:
     """Open/resolve OT alerts only when the set of active conditions changed.
 
     Re-running it every tick cost a query per asset and alert type against the
@@ -806,16 +900,20 @@ def _evaluate_ot_alerts_if_changed(rows: List[Dict[str, Any]]) -> Optional[Dict[
         return None
     from infrastructure.thresholds.engine import evaluate_ot_process
 
-    outcome = evaluate_ot_process(rows)
+    # Reuse the tick's session: a fresh one opens a new TLS connection to
+    # the remote database, which took seconds.
+    outcome = evaluate_ot_process(rows, db=db)
     _LAST_OT_ALERT_KEY = key
     return outcome
 
 
 def _reset_tick_memos() -> None:
-    global _LAST_OT_ALERT_KEY
+    global _LAST_OT_ALERT_KEY, _LAST_SAVED_STATE
     _LAST_OT_ALERT_KEY = None
+    _LAST_SAVED_STATE = None
     _LAST_TAG_VALUES.clear()
     _LAST_DIVERGENCE.clear()
+    _LAST_DEVICE_COLUMNS.clear()
 
 
 def run_ot_tick(evaluate_thresholds: bool = True) -> Dict[str, Any]:
@@ -838,7 +936,7 @@ def run_ot_tick(evaluate_thresholds: bool = True) -> Dict[str, Any]:
             alerts = None
             if evaluate_thresholds:
                 try:
-                    alerts = _evaluate_ot_alerts_if_changed(runtime.process_view())
+                    alerts = _evaluate_ot_alerts_if_changed(runtime.process_view(), db)
                 except Exception as exc:
                     logger.warning("OT process alerts skipped: %s", exc)
             coverage = runtime.coverage()
