@@ -92,3 +92,6 @@ e2e-results/
 
 # Vercel CLI link
 .vercel
+
+.vercel
+.env*.local

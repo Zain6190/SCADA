@@ -1,0 +1,12 @@
+# CLI deploys run from the repo root (project Root Directory = packages/dashboard);
+# upload only the dashboard sources.
+/*
+!/packages
+/packages/*
+!/packages/dashboard
+/packages/dashboard/node_modules
+/packages/dashboard/.next
+/packages/dashboard/out
+/packages/dashboard/tsconfig.tsbuildinfo
+/packages/dashboard/.vercel
+/packages/dashboard/.env*.local
