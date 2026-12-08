@@ -39,11 +39,17 @@ import { regionNameById } from '@/features/water/mappers'
 import { SEVERITY_STYLES } from '@/lib/severity'
 import { fmtNumber, fmtDate, fmtPct, titleCase } from '@/lib/format'
 
-const GRID = '#e2e8f0'
-const AXIS = '#64748b'
+const GRID = 'rgb(var(--chart-grid))'
+const AXIS = 'rgb(var(--chart-axis))'
 const TOOLTIP_STYLE = {
-  contentStyle: { background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 },
-  labelStyle: { color: '#94a3b8' },
+  contentStyle: {
+    background: 'rgb(var(--chart-tooltip-bg))',
+    border: '1px solid rgb(var(--chart-tooltip-border))',
+    borderRadius: 8,
+    fontSize: 12,
+    color: 'rgb(var(--chart-tooltip-fg))',
+  },
+  labelStyle: { color: 'rgb(var(--chart-tooltip-fg))' },
 }
 
 const ALERT_LABELS: Record<string, string> = {
@@ -261,10 +267,10 @@ export function RegionDetailClient() {
                             <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
                             <XAxis
                               dataKey="month"
-                              tick={{ fontSize: 10, fill: AXIS }}
+                              tick={{ fontSize: 12, fill: AXIS }}
                               interval="preserveStartEnd"
                             />
-                            <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: AXIS }} width={28} />
+                            <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: AXIS }} width={28} />
                             <RTooltip
                               {...TOOLTIP_STYLE}
                               formatter={(v: number) => [`${fmtNumber(v)} / 100`, 'WAI']}
@@ -273,8 +279,8 @@ export function RegionDetailClient() {
                                 if (!payload?.length) return null
                                 const row = payload[0].payload as { quality: string | null }
                                 return (
-                                  <div className="rounded-lg border border-slate-700 bg-[#0f172a] px-3 py-2 text-[11px] text-slate-300">
-                                    <p className="font-medium text-white">{label}</p>
+                                  <div className="rounded-lg border border-line bg-surface px-3 py-2 text-caption text-ink-muted shadow-card">
+                                    <p className="font-medium text-ink">{label}</p>
                                     <p className="mt-1 font-mono">WAI {fmtNumber(Number(payload[0].value))} / 100</p>
                                     {row.quality && <p className="mt-0.5">{row.quality}</p>}
                                   </div>
@@ -285,19 +291,19 @@ export function RegionDetailClient() {
                               y={55}
                               stroke={SEVERITY_STYLES.Stressed.fill}
                               strokeDasharray="4 4"
-                              label={{ value: 'Stressed 55', fontSize: 9, fill: AXIS, position: 'insideRight' }}
+                              label={{ value: 'Stressed 55', fontSize: 12, fill: AXIS, position: 'insideRight' }}
                             />
                             <ReferenceLine
                               y={40}
                               stroke={SEVERITY_STYLES.Severe.fill}
                               strokeDasharray="4 4"
-                              label={{ value: 'Severe 40', fontSize: 9, fill: AXIS, position: 'insideRight' }}
+                              label={{ value: 'Severe 40', fontSize: 12, fill: AXIS, position: 'insideRight' }}
                             />
                             <ReferenceLine
                               y={25}
                               stroke={SEVERITY_STYLES.Critical.fill}
                               strokeDasharray="4 4"
-                              label={{ value: 'Critical 25', fontSize: 9, fill: AXIS, position: 'insideRight' }}
+                              label={{ value: 'Critical 25', fontSize: 12, fill: AXIS, position: 'insideRight' }}
                             />
                             <Area
                               type="monotone"
@@ -518,9 +524,9 @@ function MetricChartCard({
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={data} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                <XAxis dataKey="month" tick={{ fontSize: 9, fill: AXIS }} interval="preserveStartEnd" />
-                <YAxis yAxisId="left" tick={{ fontSize: 9, fill: AXIS }} width={36} />
-                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 9, fill: AXIS }} width={36} />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: AXIS }} interval="preserveStartEnd" />
+                <YAxis yAxisId="left" tick={{ fontSize: 12, fill: AXIS }} width={36} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12, fill: AXIS }} width={36} />
                 <RTooltip {...TOOLTIP_STYLE} formatter={(v: number, name: string) => [fmtNumber(v), name]} />
                 <Bar yAxisId="left" dataKey={barKey} fill="#38bdf8" name={barName} radius={[3, 3, 0, 0]} />
                 <Line
@@ -561,8 +567,8 @@ function SurfaceWaterChart({ rows }: { rows: Array<{ weekStart: string; surfaceW
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-          <XAxis dataKey="month" tick={{ fontSize: 9, fill: AXIS }} interval="preserveStartEnd" />
-          <YAxis tick={{ fontSize: 9, fill: AXIS }} width={36} />
+          <XAxis dataKey="month" tick={{ fontSize: 12, fill: AXIS }} interval="preserveStartEnd" />
+          <YAxis tick={{ fontSize: 12, fill: AXIS }} width={36} />
           <RTooltip {...TOOLTIP_STYLE} formatter={(v: number) => [`${fmtNumber(v, 1)}%`, 'Change']} />
           <ReferenceLine y={0} stroke={AXIS} />
           <Bar dataKey="pct" name="Change (%)" radius={[3, 3, 0, 0]}>

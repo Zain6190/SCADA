@@ -10,6 +10,8 @@ import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, ErrorState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
+import { useAuth } from '@/context/AuthContext'
+import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber, fmtDateTime } from '@/lib/format'
 
 const FAULTS = [
@@ -23,6 +25,8 @@ const FAULTS = [
 export function OtDeviceClient() {
   const params = useParams()
   const id = Number(params.id)
+  const { hasPermission } = useAuth()
+  const canCommand = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const [device, setDevice] = useState<any>(null)
   const [status, setStatus] = useState<any>(null)
   const [error, setError] = useState<string | null>(null)
@@ -146,27 +150,36 @@ export function OtDeviceClient() {
                 <Card>
                   <CardHeader title="Virtual HMI" subtitle="Gate setpoint 0–100%" icon={<SlidersHorizontal className="h-5 w-5" />} accent="bg-warn-soft text-warn" />
                   <CardBody className="space-y-4">
-                    <div>
-                      <div className="flex justify-between text-xs text-ink-muted mb-2">
-                        <span>AO.gate_cmd_pct</span>
-                        <span className="font-mono text-ink">{gate.toFixed(0)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={gate}
-                        onChange={(e) => setGate(Number(e.target.value))}
-                        className="w-full"
-                      />
-                    </div>
-                    <button
-                      onClick={sendSetpoint}
-                      disabled={busy}
-                      className="w-full rounded-xl border border-warn/25 bg-warn-soft px-4 py-2 text-sm font-medium text-warn hover:border-warn/50 disabled:opacity-50"
-                    >
-                      Apply setpoint to simulator
-                    </button>
+                    {canCommand ? (
+                      <>
+                        <div>
+                          <div className="flex justify-between text-xs text-ink-muted mb-2">
+                            <span>AO.gate_cmd_pct</span>
+                            <span className="font-mono text-ink">{gate.toFixed(0)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={gate}
+                            onChange={(e) => setGate(Number(e.target.value))}
+                            className="w-full"
+                          />
+                        </div>
+                        <button
+                          onClick={sendSetpoint}
+                          disabled={busy}
+                          className="w-full rounded-xl border border-warn/25 bg-warn-soft px-4 py-2 text-sm font-medium text-warn hover:border-warn/50 disabled:opacity-50"
+                        >
+                          Apply setpoint to simulator
+                        </button>
+                      </>
+                    ) : (
+                      <p className="rounded-lg border border-line bg-surface-alt px-3 py-2 text-[11px] leading-4 text-ink-muted">
+                        Operator access required to command gates. Ask a supervisor to
+                        grant your role alert-handling access.
+                      </p>
+                    )}
                     <p className="text-[11px] text-ink-subtle">
                       Feedback {device.live?.gate_pos_pct != null ? `${fmtNumber(device.live.gate_pos_pct)}%` : '—'} ·
                       command {device.live?.gate_cmd_pct != null ? `${fmtNumber(device.live.gate_cmd_pct)}%` : '—'}
@@ -178,16 +191,22 @@ export function OtDeviceClient() {
               <Card>
                 <CardHeader title="Fault injection" subtitle="Demo only" />
                 <CardBody className="flex flex-wrap gap-2">
-                  {FAULTS.filter((f) => device.kind === 'PLC' || f.id !== 'actuator_jam').map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => sendFault(f.id)}
-                      disabled={busy}
-                      className="rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:bg-surface-alt hover:text-ink disabled:opacity-40"
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                  {canCommand ? (
+                    FAULTS.filter((f) => device.kind === 'PLC' || f.id !== 'actuator_jam').map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => sendFault(f.id)}
+                        disabled={busy}
+                        className="rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:bg-surface-alt hover:text-ink disabled:opacity-40"
+                      >
+                        {f.label}
+                      </button>
+                    ))
+                  ) : (
+                    <p className="text-[11px] text-ink-subtle">
+                      Operator access required to inject faults.
+                    </p>
+                  )}
                 </CardBody>
               </Card>
             </div>

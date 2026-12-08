@@ -9,6 +9,7 @@ import type {
   WaterReport,
   Region,
   WaterMap,
+  SurfaceWaterResponse,
   AssetSummaryVM as AssetSummary,
   AssetTelemetryVM as AssetReading,
   OperationalNoteVM as AssetOperationalNote,
@@ -40,6 +41,9 @@ import type {
   InstructionTemplate,
   WorkflowInstruction,
   StressAlertRow,
+  WaiTodayResponse,
+  WaiThresholdsResponse,
+  WaiValidationResponse,
 } from '@/features/water/types'
 
 export const waterClient = axios.create({
@@ -119,6 +123,11 @@ export const waterApi = {
     return data
   },
 
+  getSurfaceWater: async (): Promise<SurfaceWaterResponse> => {
+    const { data } = await waterClient.get('/surface-water')
+    return data
+  },
+
   getIndicators: async (params: IndicatorParams = {}): Promise<WaterIndicator[]> => {
     const { data } = await waterClient.get('/indicators', { params })
     return data
@@ -128,6 +137,21 @@ export const waterApi = {
     params: { region_id?: number; include_actual?: boolean } = {},
   ): Promise<WaterPrediction[]> => {
     const { data } = await waterClient.get('/predictions', { params })
+    return data
+  },
+
+  getWaiToday: async (): Promise<WaiTodayResponse> => {
+    const { data } = await waterClient.get('/wai/today')
+    return data
+  },
+
+  getWaiThresholds: async (): Promise<WaiThresholdsResponse> => {
+    const { data } = await waterClient.get('/wai/thresholds')
+    return data
+  },
+
+  getWaiValidation: async (): Promise<WaiValidationResponse> => {
+    const { data } = await waterClient.get('/wai/validation')
     return data
   },
 

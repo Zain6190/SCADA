@@ -138,12 +138,12 @@ export default function GeoOverviewPage() {
                       <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} />
-                  <YAxis domain={[0, 1]} tick={{ fontSize: 10, fill: '#64748b' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
+                  <YAxis domain={[0, 1]} tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
                   <RTooltip
-                    contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }}
-                    labelStyle={{ color: '#94a3b8' }}
+                    contentStyle={{ background: 'rgb(var(--chart-tooltip-bg))', border: '1px solid rgb(var(--chart-tooltip-border))', borderRadius: 12, fontSize: 12 }}
+                    labelStyle={{ color: 'rgb(var(--chart-axis))' }}
                     formatter={(v: any, n: any) => [Number(v).toFixed(2), n]}
                   />
                   <Area type="monotone" dataKey="ndvi" stroke="#a78bfa" strokeWidth={2} fill="url(#ndviFill)" name="NDVI" />

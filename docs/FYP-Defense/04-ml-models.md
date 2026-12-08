@@ -87,7 +87,7 @@ Manual triggers: `POST /water/ml/train` (per-asset), admin validation pages.
 ```powershell
 .\scripts\Show-Metrics.ps1          # every metric, no server required
 .\scripts\Test-API.ps1              # includes predictions v1/v2, anomaly summary/history
-python -m pytest tests -q           # 422 passed, 1 skipped (services/aquavision-service)
+python -m pytest tests -q           # 436 passed, 1 skipped (services/aquavision-service)
 ```
 
 Headline live numbers (2026-10-05): flood predictors average R² = 0.4824 across 44

@@ -136,7 +136,7 @@ export default function ImpactPage() {
               <select
                 value={sourceId}
                 onChange={(e) => setSourceId(Number(e.target.value))}
-                className="w-full bg-surface-alt border border-line-strong rounded px-3 py-2 text-white"
+                className="w-full bg-surface-alt border border-line-strong rounded px-3 py-2 text-ink"
               >
                 {assets.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -151,7 +151,7 @@ export default function ImpactPage() {
                 type="number"
                 value={flow}
                 onChange={(e) => setFlow(Number(e.target.value))}
-                className="w-full bg-surface-alt border border-line-strong rounded px-3 py-2 text-white"
+                className="w-full bg-surface-alt border border-line-strong rounded px-3 py-2 text-ink"
                 step={10000}
               />
             </div>
@@ -159,7 +159,7 @@ export default function ImpactPage() {
               <button
                 onClick={calculate}
                 disabled={calculating}
-                className="w-full bg-brand hover:bg-brand disabled:bg-surface-sunken text-white font-medium py-2 px-4 rounded transition-colors"
+                className="w-full bg-brand hover:bg-brand disabled:bg-surface-sunken text-brand-on font-medium py-2 px-4 rounded transition-colors"
               >
                 {calculating ? "Calculating..." : "Calculate Impact"}
               </button>
@@ -231,15 +231,15 @@ export default function ImpactPage() {
                         className="border-b border-line hover:bg-surface-alt"
                       >
                         <td className="p-3">
-                          <div className="text-white font-medium">{seg.upstream_asset}</div>
+                          <div className="text-ink font-medium">{seg.upstream_asset}</div>
                           <div className="text-ink-subtle text-xs">→ {seg.downstream_asset}</div>
                         </td>
                         <td className="p-3 text-brand font-mono">{formatTravel(seg.travel_time_hours)}</td>
-                        <td className="p-3 text-white">{formatArrival(seg.arrival_time)}</td>
+                        <td className="p-3 text-ink">{formatArrival(seg.arrival_time)}</td>
                         <td className="p-3 text-right text-warn font-mono">
                           {formatNumber(seg.flow_at_arrival)}
                         </td>
-                        <td className="p-3 text-right text-white font-medium">
+                        <td className="p-3 text-right text-ink font-medium">
                           {formatNumber(seg.population_exposed)}
                         </td>
                         <td className="p-3 text-right text-ink-muted">{seg.village_count}</td>
@@ -277,7 +277,7 @@ export default function ImpactPage() {
                       <div className="absolute left-2.5 top-1 w-3 h-3 rounded-full bg-brand border-2 border-line" />
                       <div className="flex items-start justify-between">
                         <div>
-                          <div className="text-white font-medium">{seg.downstream_asset}</div>
+                          <div className="text-ink font-medium">{seg.downstream_asset}</div>
                           <div className="text-sm text-ink-muted">
                             {seg.river_name} | {seg.distance_km}km{seg.travel_time_hours != null ? ` | ${seg.travel_time_hours.toFixed(0)}h travel` : " | travel unknown"}
                           </div>
@@ -286,7 +286,7 @@ export default function ImpactPage() {
                         <div className="text-right">
                           <div className="text-brand font-mono text-sm">{formatArrival(seg.arrival_time)}</div>
                           <div className="text-warn font-mono text-sm">{formatNumber(seg.flow_at_arrival)} cusecs</div>
-                          <div className="text-white text-sm">{formatNumber(seg.population_exposed)} people</div>
+                          <div className="text-ink text-sm">{formatNumber(seg.population_exposed)} people</div>
                         </div>
                       </div>
                     </div>

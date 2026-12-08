@@ -55,8 +55,9 @@ regressors (`xgb-flood-v1.2`, `n_estimators=500, max_depth=4`,
 high-flow regressors.
 
 **Q9. What accuracy do you claim?**
-Average R² 0.4824 across the 44 regressors; Tarbela 3-day R² 0.8663; accuracy degrades
-with horizon (30-day worst: −0.003). We quote per-horizon numbers, not a single figure.
+Average R² 0.4824 across the 44 regressors; Tarbela 3-day R² 0.8663 (MAE 15,508 cusecs);
+accuracy degrades with horizon (30-day worst: −0.003). We quote per-horizon numbers,
+not a single figure.
 
 **Q10. ⚠ Why does the WAI regressor trail the persistence baseline?**
 Weekly WAI is close to a random walk — persistence R² 0.5214 beats the pure regressor
@@ -65,10 +66,11 @@ over persistence. And `metrics.json` admits `"fitted_on": "test"` — α was fit
 test window; a production evaluation would calibrate α on a separate split.
 
 **Q11. ⚠ The severity classifier is 46.7% accurate — is it useless?**
-It never generates alerts. Alerts come from deterministic threshold rules
-(`run_risk_alerts.py:11-14`: WAI < 25/40, rainfall anomaly < −30%, ET ≥ +25%). The
-classifier annotates; rules decide. Its confusion matrix is published in
-`metrics.json` for transparency.
+It is **46.7% exact but 88.0% within one severity class** (81/92 test rows); errors lean
+toward over-warning and `Moderate` is never exact. It never generates alerts. Alerts come
+from deterministic threshold rules (`run_risk_alerts.py:11-14`: WAI < 25/40, rainfall
+anomaly < −30%, ET ≥ +25%). The classifier annotates; rules decide. Its confusion matrix
+is published in `metrics.json` for transparency.
 
 **Q12. How does anomaly detection work?**
 Per-asset IsolationForest over the last 370 days; anomaly ⟺ score < 0; bands
@@ -106,20 +108,24 @@ JWT — verified live.
 **Q17. Does the Soft OT module control real equipment?**
 No. Pure software twin (`services/ot-runtime/`), fail-safe interlocks are pure functions
 (`interlocks.py:26-37`), every command response returns the banner *"SIMULATION — does
-not control real infrastructure"* (`ot.py:219`), anchor writes `writes_observations:false`
-(`ot.py:189`), and scenario rows are attributed to `source_authority = SOFT_OT`.
+not control real infrastructure"* (`ot.py:222`), anchor writes `writes_observations:false`
+(`ot.py:192`), and scenario rows are attributed to `source_authority = SOFT_OT`.
+Even the simulated command plane is permission-guarded server-side: the four command
+POSTs require `AQUAVISION_ACKNOWLEDGE_ALERT` (operator tier and above) — `401` without
+a token, `403` without the permission — reads stay open.
 
 **Q18. What do scenarios demonstrate?**
 Fault injection (`comms_down`, `sensor_stuck`, `actuator_jam`, `inflow_surge`),
 TRACK vs SCENARIO discharge modes, and immediate flood-map repaint with
 `ot_source: SOFT_OT_SCENARIO` attribution (`flood_map.py:182-183`) — showing the
-early-warning loop end to end.
+early-warning loop end to end. Reset cleanly with `.\scripts\Reset-OT-Demo.ps1`:
+it re-anchors, clears scenarios, ticks, and verifies no asset is left in `SCENARIO`.
 
 ## E. Engineering quality
 
 **Q19. How do you know it works?**
-`pytest`: **422 passed, 1 skipped**; frontend type-check clean (`tsc --noEmit`), static
-`next build` passes; live suite `Test-API.ps1` = 18/18 HTTP 200; DB checks
+`pytest`: **436 passed, 1 skipped**; frontend type-check clean (`tsc --noEmit`), static
+`next build` passes; live suite `Test-API.ps1` = 22/22 HTTP 200; DB checks
 `Query-DB.ps1`; the anomaly summary endpoint was optimised from ~58 s to ~1.6 s warm
 (fingerprint caches, commit `f068646`).
 
@@ -136,7 +142,7 @@ running the four verification steps in `11-docker-scripts.md §5`.
 |------|-------|
 | Containers | 4 (api, scheduler, frontend, postgis) |
 | API / UI | `localhost:8100/docs` / `localhost:3000` (admin/admin123) |
-| Tests | 422 passed, 1 skipped; 18/18 live API checks |
+| Tests | 436 passed, 1 skipped; 22/22 live API checks |
 | Models | 44 flood regressors + 30 classifiers/high-flow + 11 anomaly IF + WAI v1.1 |
 | Headline metrics | flood avg R² 0.4824; WAI blend R² 0.5248 (skill +0.041); RTU skill 0.31; OT AUC 0.757 |
 | Alerts | 59 (32 WAI_SEVERE, 21 HIGH_ET, 6 RAINFALL_DEFICIT); SLA scan 5-min |

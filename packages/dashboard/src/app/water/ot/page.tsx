@@ -12,6 +12,8 @@ import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
+import { useAuth } from '@/context/AuthContext'
+import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber } from '@/lib/format'
 
 const AMBER = 'bg-warn-soft text-warn'
@@ -30,6 +32,8 @@ export default function SoftOtPage() {
 
 function SoftOtContent() {
   const search = useSearchParams()
+  const { hasPermission } = useAuth()
+  const canCommand = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const focusAsset = Number(search.get('asset') || 0)
   const [status, setStatus] = useState<any>(null)
   const [devices, setDevices] = useState<any[]>([])
@@ -112,10 +116,12 @@ function SoftOtContent() {
           accent={AMBER}
           badge={<Badge tone="amber">SIMULATION — no hardware</Badge>}
           action={
-            <Button variant="secondary" size="sm" onClick={runTick} loading={ticking}>
-              {!ticking && <Play className="h-3.5 w-3.5" />}
-              Run tick
-            </Button>
+            canCommand ? (
+              <Button variant="secondary" size="sm" onClick={runTick} loading={ticking}>
+                {!ticking && <Play className="h-3.5 w-3.5" />}
+                Run tick
+              </Button>
+            ) : undefined
           }
         />
 

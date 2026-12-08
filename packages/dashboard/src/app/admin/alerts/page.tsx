@@ -339,19 +339,19 @@ function AdminAlertRow({
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                 <div>
                   <p className="text-ink-muted">Population Exposed</p>
-                  <p className="text-white font-medium">{alert.downstream_population_exposed?.toLocaleString()}</p>
+                  <p className="text-ink font-medium">{alert.downstream_population_exposed?.toLocaleString()}</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Bridges at Risk</p>
-                  <p className="text-white font-medium">{alert.downstream_bridges_at_risk}</p>
+                  <p className="text-ink font-medium">{alert.downstream_bridges_at_risk}</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Hospitals at Risk</p>
-                  <p className="text-white font-medium">{alert.downstream_hospitals_at_risk}</p>
+                  <p className="text-ink font-medium">{alert.downstream_hospitals_at_risk}</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Furthest Arrival</p>
-                  <p className="text-white font-medium">{alert.downstream_furthest_asset} (+{alert.downstream_furthest_arrival_hours?.toFixed(0)}h)</p>
+                  <p className="text-ink font-medium">{alert.downstream_furthest_asset} (+{alert.downstream_furthest_arrival_hours?.toFixed(0)}h)</p>
                 </div>
               </div>
             </div>
@@ -364,19 +364,19 @@ function AdminAlertRow({
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                 <div>
                   <p className="text-ink-muted">Probability</p>
-                  <p className="text-white font-medium">{(alert.flood_probability * 100).toFixed(1)}%</p>
+                  <p className="text-ink font-medium">{(alert.flood_probability * 100).toFixed(1)}%</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Severity</p>
-                  <p className="text-white font-medium">{alert.flood_severity}</p>
+                  <p className="text-ink font-medium">{alert.flood_severity}</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Confidence</p>
-                  <p className="text-white font-medium">{alert.flood_confidence}</p>
+                  <p className="text-ink font-medium">{alert.flood_confidence}</p>
                 </div>
                 <div>
                   <p className="text-ink-muted">Recommendation</p>
-                  <p className="text-white font-medium">{alert.flood_recommendation}</p>
+                  <p className="text-ink font-medium">{alert.flood_recommendation}</p>
                 </div>
               </div>
             </div>
@@ -425,7 +425,7 @@ function KpiCard({
     <Card className="p-4">
       <div className="flex items-center gap-2 text-ink-subtle">
         <span className={KPI_TONES[tone] || 'text-ink-muted'}>{icon}</span>
-        <span className="truncate text-[10px] font-semibold uppercase tracking-wider">{label}</span>
+        <span className="text-[10px] font-semibold uppercase leading-4 tracking-wider">{label}</span>
       </div>
       <p className={`mt-2 text-xl font-bold ${KPI_TONES[tone] || 'text-ink'}`}>{value}</p>
       {sub && <p className="mt-0.5 text-[10px] text-ink-subtle">{sub}</p>}

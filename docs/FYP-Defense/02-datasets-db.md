@@ -33,7 +33,7 @@ Schemas are assigned explicitly in the ORM layer,
 Schema migration is managed by Alembic (`services/aquavision-service/alembic/`,
 `migrations/`).
 
-## 3. Scale of live data (as of 2026-10-05)
+## 3. Scale of live data (as of 2026-12-08)
 
 Representative row counts from `.\scripts\Query-DB.ps1 -Tables`:
 
@@ -41,12 +41,13 @@ Representative row counts from `.\scripts\Query-DB.ps1 -Tables`:
 |-------|------|---------|
 | `aquavision.water_ot_tag_values` | 239,802 | Soft OT tag time-series (twin) |
 | `aquavision.grdc_observations` | 88,298 | GRDC gauge global records |
-| `aquavision.water_observations` | 32,066 | main operational observation store |
-| `aquavision.weather_forecasts` | 19,096 | weather forecast rows |
-| `aquavision.gee_features` | 7,705 | Google Earth Engine features |
-| `aquavision.water_indicators_weekly` | 1,249 | weekly regional WAI indicators |
-| `aquavision.pipeline_runs` | 149 | scheduler run history |
-| `aquavision.water_alerts` | 59 | alert records |
+| `aquavision.water_observations` | 32,265 | main operational observation store |
+| `aquavision.weather_forecasts` | 19,208 | weather forecast rows |
+| `aquavision.gee_features` | 8,076 | Google Earth Engine features |
+| `aquavision.water_indicators_weekly` | 1,291 | weekly regional WAI indicators (63 fallback-labelled rows) |
+| `aquavision.surface_water_weekly` | 504 | 24 complete weeks A- 21 regions; 7 provinces + 14 districts |
+| `aquavision.pipeline_runs` | 195 | scheduler run history |
+| `aquavision.water_alerts` | 78 | alert records |
 | `aquavision.scheduler_heartbeats` | 97 | scheduler liveness history |
 | `shared.users` | 35 | portal accounts |
 

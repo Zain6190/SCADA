@@ -2,6 +2,7 @@
 import {
   LayoutDashboard,
   Droplets,
+  Waves,
   Sprout,
   Satellite,
   MapIcon,
@@ -66,6 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: 'Overview', href: '/water', icon: Droplets, section: 'aqua', group: 'Analysis' },
       { label: 'Analyst', href: '/water/analyst', icon: LineChart, section: 'aqua', group: 'Analysis' },
       { label: 'Indicators', href: '/water/indicators', icon: Activity, section: 'aqua', group: 'Analysis' },
+      { label: 'Surface Water & Drought', href: '/water/surface-water', icon: Waves, section: 'aqua', group: 'Analysis' },
       { label: 'Regions', href: '/water/regions', icon: MapPin, section: 'aqua', group: 'Analysis' },
       { label: 'Predictions', href: '/water/predictions', icon: LineChart, section: 'aqua', group: 'Analysis' },
       { label: 'Anomalies', href: '/water/anomalies', icon: ShieldAlert, section: 'aqua', group: 'Analysis' },

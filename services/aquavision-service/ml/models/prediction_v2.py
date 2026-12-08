@@ -54,15 +54,6 @@ ACCURACY_MIN_SAMPLES = 5
 # Assets whose discharge path is upstream physics routing (not the ML target)
 PHYSICS_ASSETS = frozenset({3, 4, 5, 6, 7, 8, 11})
 
-# WAI severity thresholds (from domain/water_classifier.py)
-WAI_THRESHOLDS = {
-    "critical_min": 25.0,
-    "severe_min": 40.0,
-    "stressed_min": 55.0,
-    "moderate_min": 70.0,
-}
-
-
 # ─── Data Classes ────────────────────────────────────────────────────────────
 
 @dataclass

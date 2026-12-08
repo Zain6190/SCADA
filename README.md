@@ -115,6 +115,8 @@ Auth / admin (all under `/auth`):
 - `GET/POST/PATCH /auth/operators*` - supervisor delegation (MANAGE_OPERATORS)
 
 Water domain (`/water/*`):
+- `GET /water/surface-water` - Weekly surface-water extent + WAI drought context
+- `GET /water/indicators` - Weekly regional WAI indicator rows
 - `GET /water/operational/assets` - List water assets
 - `GET /water/operational/assets/{id}` - Asset detail
 - `GET /water/operational/alerts` - List alerts
@@ -122,8 +124,8 @@ Water domain (`/water/*`):
 - `POST /water/operational/ffd/ingest` - Trigger FFD ingestion
 - `GET /water/operational/impact/{id}` - Downstream impact
 - `GET /water/ot/devices` - Soft PLC/RTU devices
-- `POST /water/ot/tick` - Advance simulated plant
-- `POST /water/ot/hmi/setpoint` - Virtual HMI (simulator only)
+- `POST /water/ot/tick` - Advance simulated plant (auth: operator tier)
+- `POST /water/ot/hmi/setpoint` - Virtual HMI (simulator only; auth: operator tier)
 
 Ops:
 - `GET /health/live`, `GET /health/ready`

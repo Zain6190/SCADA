@@ -92,9 +92,9 @@ function OtHealthStrip() {
   if (!status) return null
   const scenario = status.coverage?.scenario_assets?.length || 0
   return (
-    <Link href="/water/ot" className="block rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3 hover:border-sky-500/40">
-      <p className="text-[10px] uppercase tracking-wider text-slate-500">Soft OT</p>
-      <p className="text-sm text-slate-200">
+    <Link href="/water/ot" className="block rounded-xl border border-line bg-surface px-4 py-3 hover:border-brand/40">
+      <p className="text-[10px] uppercase tracking-wider text-ink-subtle">Soft OT</p>
+      <p className="text-sm text-ink">
         {status.coverage?.days || 0} official days
         {status.coverage?.last ? ` · latest ${status.coverage.last}` : ''}
         {scenario ? ` · ${scenario} scenario` : ' · tracking official series'}
@@ -283,7 +283,7 @@ export default function WaterCommandCenterPage() {
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Card className="px-4 py-3">
                 <p className="text-[10px] uppercase tracking-wider text-ink-subtle">Total Assets</p>
-                <p className="text-xl font-bold text-white">{assets.length}</p>
+                <p className="text-xl font-bold text-ink">{assets.length}</p>
                 <p className="text-[11px] text-ink-subtle">{assets.filter(a => a.asset_type === 'dam').length} dams, {assets.filter(a => a.asset_type === 'barrage').length} barrages</p>
               </Card>
               <Card className="px-4 py-3">
@@ -293,7 +293,7 @@ export default function WaterCommandCenterPage() {
               </Card>
               <Card className="px-4 py-3">
                 <p className="text-[10px] uppercase tracking-wider text-ink-subtle">Avg Data Freshness</p>
-                <p className="text-xl font-bold text-white">{avgFreshness > 0 ? `${Math.round(avgFreshness)}h` : '\u2014'}</p>
+                <p className="text-xl font-bold text-ink">{avgFreshness > 0 ? `${Math.round(avgFreshness)}h` : '\u2014'}</p>
                 <p className="text-[11px] text-ink-subtle">Across all assets</p>
               </Card>
               <Card className="px-4 py-3">

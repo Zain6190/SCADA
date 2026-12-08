@@ -15,7 +15,7 @@ from infrastructure.db.engine import get_session
 from infrastructure.db.models import Asset, Permission, Region, Role, RolePermission, User, UserRole, UserRegionScope
 from infrastructure.audit import log_security_event
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
 
 
 def decode_user_id(token: str) -> int:

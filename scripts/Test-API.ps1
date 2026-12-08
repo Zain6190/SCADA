@@ -44,6 +44,11 @@ function Invoke-Test {
                 if ($j -is [array]) { $note = "items=$($j.Count)" }
                 elseif ($j.PSObject.Properties.Name -contains 'access_token') { $note = 'JWT issued' }
                 elseif ($j.PSObject.Properties.Name -contains 'total') { $note = "total=$($j.total)" }
+                elseif ($j.PSObject.Properties.Name -contains 'surface_water_area_km2') { $note = "week=$($j.latest_week) area=$($j.surface_water_area_km2) km2 change=$($j.surface_water_change_pct)%" }
+                elseif ($j.PSObject.Properties.Name -contains 'verdict') { $note = "verdict=$($j.verdict)" }
+                elseif ($j.PSObject.Properties.Name -contains 'n_scored') { $note = "scored=$($j.n_scored) pending=$($j.n_pending)" }
+                elseif ($j.PSObject.Properties.Name -contains 'coverage' -and $j.PSObject.Properties.Name -contains 'assets') { $note = "scenario=$(@($j.coverage.scenario_assets).Count) assets=$(@($j.assets).Count)" }
+                elseif ($j.PSObject.Properties.Name -contains 'coverage') { $note = "scenario=$(@($j.coverage.scenario_assets).Count)" }
                 elseif ($j.PSObject.Properties.Name -contains 'points') { $note = "points=$($j.points.Count)" }
                 elseif ($j.PSObject.Properties.Name -contains 'assets_total') { $note = "assets=$($j.assets_with_models)/$($j.assets_total)" }
                 elseif ($j.detail -is [string] -and $j.detail.Length -lt 60) { $note = $j.detail }
@@ -81,11 +86,15 @@ Invoke-Test 'anomaly summary'    'GET'  '/water/ml/anomalies/summary?days=30' $a
 Invoke-Test 'anomaly history'    'GET'  '/water/ml/anomalies/1/history?days=30' $auth
 Invoke-Test 'model performance'  'GET'  '/water/ml/model-performance' $auth
 Invoke-Test 'weekly indicators'  'GET'  '/water/indicators?limit=5' $auth
+Invoke-Test 'surface water'      'GET'  '/water/surface-water' $auth
+Invoke-Test 'WAI today'          'GET'  '/water/wai/today'     $auth
+Invoke-Test 'WAI validation'     'GET'  '/water/wai/validation' $auth
 Invoke-Test 'regions'            'GET'  '/water/regions'     $auth
 Invoke-Test 'stress alerts'      'GET'  '/water/stress-alerts?limit=5' $auth
 Invoke-Test 'alert queue'        'GET'  '/water/alerts/queue' $auth
 Invoke-Test 'flood map'          'GET'  '/water/flood-map/territory' $auth
 Invoke-Test 'soft OT status'     'GET'  '/water/ot/status'    $auth
+Invoke-Test 'OT process view'    'GET'  '/water/ot/process-view' $auth
 Invoke-Test 'sensor status'      'GET'  '/water/sensors/status' $auth
 
 if ($WithMutations) {
@@ -99,7 +108,7 @@ if ($WithMutations) {
         } else { Write-Host 'no New stress alert to acknowledge' -ForegroundColor DarkGray }
     } catch { Write-Warning "ack test failed: $($_.Exception.Message)" }
     try {
-        $sp = @{ asset_id = 1; tag = 'AO.gate_cmd_pct'; value = 50.0 }
+        $sp = @{ asset_id = 3; tag = 'AO.gate_cmd_pct'; value = 50.0 }
         Invoke-Test 'OT setpoint' 'POST' '/water/ot/hmi/setpoint' $auth $sp
     } catch { Write-Warning "setpoint test failed: $($_.Exception.Message)" }
     try {

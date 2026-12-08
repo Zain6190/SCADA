@@ -37,6 +37,31 @@ function Verdict([double]$s) {
     if ($null -eq $s) { return '' }
     if ($s -ge 0) { return 'BEATS persistence' } else { return 'trails persistence' }
 }
+function SeverityWithinOne($cm, $report) {
+    $rank = @{ Normal = 0; Moderate = 1; Stressed = 2; Severe = 3; Critical = 4 }
+    $labels = @($report.PSObject.Properties |
+        Where-Object { $_.Value.support -ne $null -and $_.Name -notin @('accuracy', 'macro avg', 'weighted avg') } |
+        ForEach-Object { $_.Name })
+    $total = 0
+    $within = 0
+    for ($i = 0; $i -lt $cm.Count; $i++) {
+        $row = @($cm[$i])
+        for ($j = 0; $j -lt $row.Count; $j++) {
+            $n = [int]$row[$j]
+            $total += $n
+            if ($i -lt $labels.Count -and $j -lt $labels.Count -and
+                $rank.ContainsKey($labels[$i]) -and $rank.ContainsKey($labels[$j]) -and
+                [Math]::Abs($rank[$labels[$i]] - $rank[$labels[$j]]) -le 1) {
+                $within += $n
+            }
+        }
+    }
+    return [pscustomobject]@{
+        N = $total
+        Within = $within
+        Rate = $(if ($total -gt 0) { [Math]::Round($within / $total, 4) } else { $null })
+    }
+}
 
 $waiPath = Join-Path $pipe 'models\artifacts\metrics.json'
 if (-not (Test-Path $waiPath)) { throw "missing $waiPath" }
@@ -49,10 +74,15 @@ Write-Host ("Persistence R2  : {0}   MAE {1}   RMSE {2}   (baseline = repeat cur
 $skillReg = Skill $wai.regressor.mae $wai.persistence_baseline.mae
 Write-Host ("Regressor skill : {0}  {1}" -f $skillReg, (Verdict $skillReg))
 Write-Host ("Blend alpha     : {0}  ->  R2 {1}   MAE {2}   RMSE {3}" -f $wai.blend.alpha, $wai.blend.r2, $wai.blend.mae, $wai.blend.rmse)
+Write-Host ("Blend fit       : alpha fitted on {0}" -f $wai.blend.fitted_on)
 $skillBlend = Skill $wai.blend.mae $wai.persistence_baseline.mae
 Write-Host ("Blend skill     : {0}  {1}" -f $skillBlend, (Verdict $skillBlend))
-Write-Host ("Classifier acc  : {0}   (5 severity classes)" -f $wai.classifier.accuracy)
-Write-Host ("CI coverage 80% : {0}   inflation {1}" -f $wai.interval.ci_coverage_80, $wai.interval.ci_inflation)
+$sev = SeverityWithinOne $wai.confusion_matrix $wai.classifier.classification_report
+Write-Host ("Classifier exact: {0}   within-one: {1}  ({2}/{3} test rows, 5 severity classes)" -f $wai.classifier.accuracy, $sev.Rate, $sev.Within, $sev.N)
+Write-Host ("CI coverage 80% : calibrated {0}   raw {1}   test {2}   (target 0.80)" -f $wai.interval.ci_coverage_80, $wai.interval.ci_coverage_80_raw, $wai.interval.ci_coverage_80_test)
+if ($null -ne $wai.interval.ci_coverage_80_test -and $wai.interval.ci_coverage_80_test -lt 0.80) {
+    Write-Host '  WARNING: test coverage is below target; do not present calibrated coverage as live coverage.' -ForegroundColor Yellow
+}
 Write-Host ("Test window     : {0} .. {1}" -f $wai.test_month_range[0], $wai.test_month_range[1])
 if ($WaiOnly) { exit 0 }
 

@@ -77,15 +77,15 @@ export default function RegionalIndexPage() {
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} interval={0} angle={-12} textAnchor="end" height={50} />
-                  <YAxis domain={[0, 1]} tick={{ fontSize: 10, fill: '#64748b' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} interval={0} angle={-12} textAnchor="end" height={50} />
+                  <YAxis domain={[0, 1]} tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
                   <RTooltip
-                    contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }}
-                    labelStyle={{ color: '#94a3b8' }}
+                    contentStyle={{ background: 'rgb(var(--chart-tooltip-bg))', border: '1px solid rgb(var(--chart-tooltip-border))', borderRadius: 12, fontSize: 12 }}
+                    labelStyle={{ color: 'rgb(var(--chart-axis))' }}
                     formatter={(v: any, n: any) => [Number(v).toFixed(2), n]}
                   />
-                  <Legend wrapperStyle={{ fontSize: 12, color: '#94a3b8' }} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: 'rgb(var(--chart-axis))' }} />
                   <Bar dataKey="Q1" fill="#a78bfa" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="Q2" fill="#34d399" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="Q3" fill="#fbbf24" radius={[4, 4, 0, 0]} />

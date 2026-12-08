@@ -53,10 +53,11 @@ const avgLatestAll = (latest.wheat + latest.rice + latest.cotton + latest.sugarc
 const growth = ((latest.sugarcane - SERIES[0].sugarcane) / SERIES[0].sugarcane) * 100
 
 const TOOLTIP_STYLE = {
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
+  backgroundColor: 'rgb(var(--chart-tooltip-bg))',
+  border: '1px solid rgb(var(--chart-tooltip-border))',
   borderRadius: 12,
-  color: '#e2e8f0',
+  color: 'rgb(var(--chart-tooltip-fg))',
+  fontSize: 12,
 }
 
 export default function HistoricalYieldPage() {
@@ -97,11 +98,11 @@ export default function HistoricalYieldPage() {
           <CardBody>
             <ResponsiveContainer width="100%" height={320}>
               <LineChart data={SERIES} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                <XAxis dataKey="year" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={{ stroke: '#1e293b' }} tickLine={false} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={{ color: '#94a3b8' }} />
-                <Legend wrapperStyle={{ color: '#94a3b8', fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" vertical={false} />
+                <XAxis dataKey="year" tick={{ fill: 'rgb(var(--chart-axis))', fontSize: 12 }} axisLine={{ stroke: 'rgb(var(--chart-grid))' }} tickLine={false} />
+                <YAxis tick={{ fill: 'rgb(var(--chart-axis))', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={{ color: 'rgb(var(--chart-axis))' }} />
+                <Legend wrapperStyle={{ color: 'rgb(var(--chart-axis))', fontSize: 12 }} />
                 {LINKS.map((line) => (
                   <Line
                     key={line.key}

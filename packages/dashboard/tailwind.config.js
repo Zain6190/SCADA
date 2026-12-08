@@ -54,15 +54,18 @@ module.exports = {
       },
       fontSize: {
         // One scale. Left column is the name used in components.
-        micro: ['0.6875rem', { lineHeight: '1.4', letterSpacing: '0.09em' }], // uppercase labels
-        caption: ['0.6875rem', { lineHeight: '1.4' }],                      // 11px helper text
-        sm: ['0.8125rem', { lineHeight: '1.45' }],                          // 13px body / table
-        base: ['0.875rem', { lineHeight: '1.6' }],                          // 14px prose
-        lead: ['1rem', { lineHeight: '1.6' }],                              // 16px intro
-        h3: ['1.0625rem', { lineHeight: '1.4', letterSpacing: '-0.005em' }],
-        h2: ['1.25rem', { lineHeight: '1.35', letterSpacing: '-0.01em' }],
-        h1: ['1.5rem', { lineHeight: '1.3', letterSpacing: '-0.015em' }],
-        metric: ['1.6875rem', { lineHeight: '1.1', letterSpacing: '-0.02em' }], // KPI value
+        // 14px is the floor for meaningful text; body sits at 17-18px so the
+        // console stays legible from the back of a projector room.
+        micro: ['0.8125rem', { lineHeight: '1.4', letterSpacing: '0.06em' }], // uppercase labels (~14px)
+        caption: ['0.875rem', { lineHeight: '1.5' }],                         // helper text (~15px)
+        xs: ['0.875rem', { lineHeight: '1.5' }],                              // dense rows (~15px)
+        sm: ['1rem', { lineHeight: '1.5' }],                                  // body / table (~17px)
+        base: ['1.0625rem', { lineHeight: '1.6' }],                           // prose (~18px)
+        lead: ['1.1875rem', { lineHeight: '1.6' }],                           // intro (~20px)
+        h3: ['1.25rem', { lineHeight: '1.4', letterSpacing: '-0.005em' }],    // ~21px
+        h2: ['1.5rem', { lineHeight: '1.35', letterSpacing: '-0.01em' }],     // ~26px
+        h1: ['2rem', { lineHeight: '1.3', letterSpacing: '-0.015em' }],       // ~34px
+        metric: ['2.25rem', { lineHeight: '1.1', letterSpacing: '-0.02em' }], // KPI value (~38px)
       },
       borderRadius: {
         DEFAULT: '6px',

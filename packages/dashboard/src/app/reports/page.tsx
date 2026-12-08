@@ -53,10 +53,10 @@ function OtReportCard() {
         icon={<FileText className="h-5 w-5" />}
         accent={AMBER}
       />
-      <CardBody className="space-y-2 text-sm text-slate-300">
+      <CardBody className="space-y-2 text-sm text-ink-muted">
         <p>{section.coverage?.days || 0} days loaded. Cursor {section.coverage?.cursor || '—'}.</p>
         {rows.length === 0 ? (
-          <p className="text-slate-500">Every device is tracking the official day. No open interlock.</p>
+          <p className="text-ink-subtle">Every device is tracking the official day. No open interlock.</p>
         ) : rows.map((row) => (
           <p key={row.device_code}>
             {row.device_code} {row.mode} · official {row.official_on || '—'}

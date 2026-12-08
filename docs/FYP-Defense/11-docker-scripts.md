@@ -53,7 +53,10 @@ docker ps --filter name=ibcp       # status table
 | `Start-All.ps1` | `docker compose up -d`, wait for `/health/live`, print URLs | `.\scripts\Start-All.ps1` (`-Logs` to tail scheduler) |
 | `Start-Scheduler.ps1` | container mode (default) or foreground local mode | `.\scripts\Start-Scheduler.ps1 -Mode Docker\|Local` (`-Logs`) |
 | `Show-Metrics.ps1` | print all model metrics (WAI, flood, RTU, PLC, anomaly) from artifacts | `.\scripts\Show-Metrics.ps1` (`-WaiOnly`) |
-| `Test-API.ps1` | login + 18 endpoint checks with status/latency table | `.\scripts\Test-API.ps1` (`-WithMutations`) |
+| `Test-API.ps1` | login + 22 endpoint checks with status/latency table | `.\scripts\Test-API.ps1` (`-WithMutations`) |
+| `Update-DefenseDeck.ps1` | regenerate `docs/fyp-defense-deck.html` from live APIs, artifacts, tests, tsc, git | `.\scripts\Update-DefenseDeck.ps1` (`-Check`, `-SkipTests`) |
+| `Check-NoStaticMetrics.ps1` | fail on hardcoded runtime metrics or static deck-template values | `.\scripts\Check-NoStaticMetrics.ps1` |
+| `Reset-OT-Demo.ps1` | re-anchor, clear Soft OT scenarios, tick, verify TRACK mode | `.\scripts\Reset-OT-Demo.ps1` (`-VerifyOnly`, `-AssetId 4`) |
 | `Query-DB.ps1` | read-only SQL via psql in `ibcp-postgis` (Neon-aware; rewrites `localhost` → `host.docker.internal`) | `.\scripts\Query-DB.ps1` / `-Tables` / `-Query "..."` |
 
 Legacy/auxiliary: `start-all.bat` (Windows double-click start), `scripts/backup-db.bat`
@@ -64,7 +67,7 @@ seed, start API).
 
 ```powershell
 # 1) backend tests (services/aquavision-service)
-python -m pytest tests -q                 # 422 passed, 1 skipped
+python -m pytest tests -q                 # 436 passed, 1 skipped
 
 # 2) frontend type-check + static build
 packages\dashboard\node_modules\.bin\tsc.cmd --noEmit -p packages\dashboard\tsconfig.json
@@ -76,7 +79,11 @@ docker compose up -d
 
 # 4) live checks
 .\scripts\Start-All.ps1                   # waits for health
-.\scripts\Test-API.ps1                    # 18/18 HTTP 200
+.\scripts\Test-API.ps1                    # 22/22 HTTP 200
+.\scripts\Show-Metrics.ps1 -WaiOnly       # honest WAI metrics
+.\scripts\Update-DefenseDeck.ps1          # refresh generated deck
+.\scripts\Check-NoStaticMetrics.ps1       # guard against hardcoded metrics
+.\scripts\Reset-OT-Demo.ps1               # clear Soft OT scenarios
 .\scripts\Query-DB.ps1 -Tables            # data present
 ```
 

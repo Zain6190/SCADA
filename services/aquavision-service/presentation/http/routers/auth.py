@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
@@ -126,15 +127,8 @@ def _user_payload(user: User, db) -> dict:
     }
 
 
-@router.post("/login", response_model=LoginResponse)
-@limiter.limit("5/minute")
-def login(request: Request, body: LoginRequest, db=Depends(get_session)):
-    """Login against PostgreSQL, returns a JWT carrying the user id (sub).
-
-    Accepts a full email or the email prefix ("admin" matches
-    admin@ibcp.gov.pk). Rate limited: 5 attempts per minute per IP.
-    """
-    ident = body.username.strip().lower()
+def _perform_login(request: Request, username: str, password: str, db) -> LoginResponse:
+    ident = username.strip().lower()
     if "@" in ident:
         stmt = select(User).where(func.lower(User.email) == ident)
     else:
@@ -145,11 +139,11 @@ def login(request: Request, body: LoginRequest, db=Depends(get_session)):
             func.lower(User.email).like(escaped + "@%", escape="\\")
         )
     user = db.execute(stmt.order_by(User.id).limit(1)).scalars().first()
-    if user is None or not verify_password(body.password, user.password_hash):
+    if user is None or not verify_password(password, user.password_hash):
         log_security_event(
             action="AUTH_FAILED_LOGIN",
             user_id=user.id if user else None,
-            details={"email": body.username},
+            details={"email": username},
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -172,7 +166,7 @@ def login(request: Request, body: LoginRequest, db=Depends(get_session)):
         result="success",
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
-        details={"username": body.username},
+        details={"username": username},
     )
 
     payload = _user_payload(user, db)
@@ -185,6 +179,28 @@ def login(request: Request, body: LoginRequest, db=Depends(get_session)):
         extra={"email": user.email, "permissions": payload["permissions"]},
     )
     return LoginResponse(access_token=token, user=payload)
+
+
+@router.post("/login", response_model=LoginResponse)
+@limiter.limit("5/minute")
+def login(request: Request, body: LoginRequest, db=Depends(get_session)):
+    """Login against PostgreSQL, returns a JWT carrying the user id (sub).
+
+    Accepts a full email or the email prefix ("admin" matches
+    admin@ibcp.gov.pk). Rate limited: 5 attempts per minute per IP.
+    """
+    return _perform_login(request, body.username, body.password, db)
+
+
+@router.post("/token", response_model=LoginResponse)
+@limiter.limit("5/minute")
+def token(
+    request: Request,
+    form: OAuth2PasswordRequestForm = Depends(),
+    db=Depends(get_session),
+):
+    """OAuth2 password-flow login (form-encoded) — powers Swagger UI Authorize."""
+    return _perform_login(request, form.username, form.password, db)
 
 
 @router.get("/me")

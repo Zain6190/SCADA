@@ -323,8 +323,8 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-line-strong" opacity={0.5} />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} interval="preserveStartEnd" minTickGap={24} />
-              <YAxis tick={{ fontSize: 10 }} width={56} />
+              <XAxis dataKey="date" tick={{ fontSize: 12 }} interval="preserveStartEnd" minTickGap={24} />
+              <YAxis tick={{ fontSize: 12 }} width={56} />
               <RTooltip
                 formatter={(value: unknown, name: string) => {
                   if (Array.isArray(value)) {
@@ -336,13 +336,13 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
                   return [Number(value).toLocaleString(), name]
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
               {chart.danger_level != null && (
                 <ReferenceLine
                   y={chart.danger_level}
                   stroke="#ef4444"
                   strokeDasharray="4 4"
-                  label={{ value: 'Danger', fontSize: 10, fill: '#ef4444', position: 'insideTopRight' }}
+                  label={{ value: 'Danger', fontSize: 12, fill: '#ef4444', position: 'insideTopRight' }}
                 />
               )}
               {chart.warning_level != null && (
@@ -350,7 +350,7 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
                   y={chart.warning_level}
                   stroke="#f59e0b"
                   strokeDasharray="4 4"
-                  label={{ value: 'Warning', fontSize: 10, fill: '#f59e0b', position: 'insideTopRight' }}
+                  label={{ value: 'Warning', fontSize: 12, fill: '#f59e0b', position: 'insideTopRight' }}
                 />
               )}
               <Area

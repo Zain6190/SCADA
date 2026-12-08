@@ -189,7 +189,6 @@ export default function RegionsPage() {
                 value={avgWai != null ? fmtNumber(avgWai) : '—'}
                 detail={latestMonth ? `Across listed regions · ${fmtMonth(latestMonth)}` : undefined}
                 icon={Droplets}
-                severity={avgWai != null ? (avgWai < 25 ? 'Critical' : avgWai < 40 ? 'Severe' : avgWai < 55 ? 'Stressed' : 'Normal') : undefined}
               />
               <KpiCard
                 label="Open stress alerts"

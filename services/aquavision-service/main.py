@@ -213,6 +213,7 @@ from presentation.http.routers import (  # noqa: E402
     alert_workflow,
     auth,
     channels,
+    demo,
     flood_map,
     health,
     impact,
@@ -227,7 +228,9 @@ from presentation.http.routers import (  # noqa: E402
     sensors,
     ot,
     stream,
+    surface_water,
     validation,
+    wai,
 )
 from ml.prediction_api import router as ml_router
 from ml.prediction_api_v2 import router as ml_v2_router
@@ -246,6 +249,8 @@ app.include_router(overview.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(map_data.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(indicators.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(predictions.router, prefix=WATER_PREFIX, tags=TAG)
+app.include_router(wai.router, prefix=WATER_PREFIX, tags=TAG)
+app.include_router(demo.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(reports.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(operational.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(regions.router, prefix=WATER_PREFIX, tags=TAG)
@@ -261,6 +266,7 @@ app.include_router(prediction_pipeline_router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(ml_api_router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(alert_workflow.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(stream.router, prefix=WATER_PREFIX, tags=TAG)
+app.include_router(surface_water.router, prefix=WATER_PREFIX, tags=TAG)
 
 # Workflow domain errors -> HTTP status codes
 from infrastructure.alerts.workflow import WorkflowError  # noqa: E402

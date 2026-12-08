@@ -26,6 +26,13 @@ Components and weights (`services/ml-pipeline/gee/build_labels.py:27-36`, sum = 
 | sm_rootzone (root-zone soil moisture) | 0.15 |
 | sm_surface (surface soil moisture) | 0.10 |
 
+WAI remains on the primary CHIRPS rainfall and ERA5-Land ET sources. When a
+primary value is still missing, `sync_indicators` may display a clearly labelled
+fallback (IMERG rainfall / MOD16A2 ET) in the indicator row, but WAI itself is
+not recomputed from fallback data. Such rows stay `PARTIAL` and carry
+`data_quality='Fallback'` plus a `+IMERG` / `+MOD16A2` suffix in
+`data_source_version`.
+
 Severity bands (`build_labels.py:40-49`; mirrored in the API by
 `domain/water_classifier.py:23-25, :32-37` against DB thresholds `aquavision.water_thresholds`):
 
@@ -43,7 +50,7 @@ WAI < 25 → `WAI_CRITICAL`; WAI < 40 → `WAI_SEVERE`.
 SPI drought classes (`ml-pipeline/scripts/compute_spi.py:39-44`): ≤ −2.0 extreme drought,
 −2.0…−1.5 severe drought, …, +1.5…+2.0 severely wet.
 
-## 3. Live evaluation numbers (metrics.json, generated 2026-10)
+## 3. Model evaluation numbers (metrics.json)
 
 Regional WAI model `xgb-v1.1` (`services/ml-pipeline/models/artifacts/metrics.json`,
 n_train = 406 months, n_test = 102 months, test window 2026-03-01 → 2026-09-01):
@@ -60,11 +67,22 @@ n_train = 406 months, n_test = 102 months, test window 2026-03-01 → 2026-09-01
   `12-viva-qa.md`.
 * Blend caveat: `metrics.json` records `"fitted_on": "test"` — α was fitted on the test
   window; a deployment-grade evaluation would re-fit α on a held-out calibration split.
-* Severity classifier accuracy: **0.4674** over 5 classes (`classifier.accuracy`);
-  confusion shows the model rarely says Critical (0 true Criticals predicted). The
-  classifier is decision-support only; threshold rules (section 2) generate the alerts.
-* Prediction interval: conformal quantile method (q10/q90), inflation 1.4199, empirical
-  80 % coverage 0.7869 (raw 0.6557) on the test window.
+* Severity classifier: **46.7% exact**, **88.0% within one class** (81/92 test rows);
+  errors lean toward over-warning and `Moderate` is never exact. The classifier is
+  decision-support only; threshold rules (section 2) generate the alerts.
+* Prediction interval: conformal quantile method (q10/q90), inflation 1.4199. Coverage
+  is **0.7869 calibrated on validation**, **0.6557 raw**, and **0.6765 on the untouched
+  test window** — below the 80% target. Do not present the calibrated number as live
+  coverage.
+* Confidence calibration: live v1.0 scored rows report mean model confidence **98.9%**
+  while empirical hit@10 is **83.3%**, a **−15.6 point** gap. Treat confidence as
+  model-reported, not an accuracy estimate.
+* Live `/water/wai/validation` at demo time: **36** scored rows, severity exact **61.1%**
+  and within-one **100%** (v1.0 rows). The offline v1.1 test figures above are stricter and
+  separate; do not merge the two.
+* Live vs offline: the `/water/wai/validation` scored rows are **v1.0** (Aug–Sep 2026).
+  **v1.1** rows remain pending until the `2026-11` indicator period is complete/VALID;
+  do not quote the v1.1 test metrics as live performance.
 
 Flood predictors (`model_metadata.json`, 44 regressors):
 
@@ -105,5 +123,6 @@ Regional anomaly detector (`anomaly_metrics.json`): 508 weekly rows, 26 flagged
 
 ```powershell
 .\scripts\Show-Metrics.ps1        # prints every table above from the metrics files
-.\scripts\Test-API.ps1            # includes GET /water/ml/model-performance
+.\scripts\Test-API.ps1            # includes GET /water/ml/model-performance + WAI/OT checks
+.\scripts\Reset-OT-Demo.ps1       # clears Soft OT scenarios and verifies TRACK mode
 ```

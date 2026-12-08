@@ -15,6 +15,7 @@ import { REFRESH_INTERVAL } from '@/lib/config'
 export const waterKeys = {
   all: ['water'] as const,
   overview: () => [...waterKeys.all, 'overview'] as const,
+  surfaceWater: () => [...waterKeys.all, 'surface-water'] as const,
   indicators: (params: IndicatorParams) => [...waterKeys.all, 'indicators', params] as const,
   predictions: () => [...waterKeys.all, 'predictions'] as const,
   alerts: (params: Record<string, unknown> = {}) => [...waterKeys.all, 'alerts', params] as const,
@@ -31,6 +32,7 @@ export const waterKeys = {
     [...waterKeys.all, 'assets', assetId, 'readings'] as const,
   assetNotes: (assetId: number | null | undefined) =>
     [...waterKeys.all, 'assets', assetId, 'notes'] as const,
+  waiThresholds: () => [...waterKeys.all, 'wai', 'thresholds'] as const,
 }
 
 export function useWaterOverview() {
@@ -38,6 +40,22 @@ export function useWaterOverview() {
     queryKey: waterKeys.all,
     queryFn: waterApi.getOverview,
     refetchInterval: REFRESH_INTERVAL,
+  })
+}
+
+export function useSurfaceWater() {
+  return useQuery({
+    queryKey: waterKeys.surfaceWater(),
+    queryFn: waterApi.getSurfaceWater,
+    refetchInterval: REFRESH_INTERVAL,
+  })
+}
+
+export function useWaiThresholds() {
+  return useQuery({
+    queryKey: waterKeys.waiThresholds(),
+    queryFn: waterApi.getWaiThresholds,
+    staleTime: 10 * 60 * 1000,
   })
 }
 

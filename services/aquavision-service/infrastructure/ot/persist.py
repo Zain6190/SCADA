@@ -657,8 +657,8 @@ def ot_report_section(runtime: Optional[OtRuntime] = None) -> Dict[str, Any]:
         "open_interlocks": [d for d in devices if d["interlock_reasons"]],
         "scenarios": [d for d in devices if d["mode"] == "SCENARIO"],
     }
-    report_dir = Path(__file__).resolve().parents[4] / "data" / "reports"
     try:
+        report_dir = Path(__file__).resolve().parents[2] / "data" / "reports"
         report_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
         path = report_dir / f"ot-section-{stamp}.txt"

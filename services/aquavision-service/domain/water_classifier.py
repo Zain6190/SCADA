@@ -24,6 +24,7 @@ DEFAULT_THRESHOLDS: Final[dict[str, float]] = {
     "wai_critical_min": 25.0,
     "wai_severe_min": 40.0,
     "wai_stressed_min": 55.0,
+    "wai_moderate_min": 70.0,
     "rainfall_deficit_pct": -30.0,
     "et_anomaly_high": 25.0,
 }
@@ -38,7 +39,7 @@ def classify_severity(wai: float, thresholds: dict[str, float] | None = None) ->
         return "Severe"
     if wai < t["wai_stressed_min"]:
         return "Stressed"
-    if wai < 70:
+    if wai < t["wai_moderate_min"]:
         return "Moderate"
     return "Normal"
 

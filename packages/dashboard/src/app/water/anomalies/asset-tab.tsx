@@ -25,11 +25,17 @@ import { waterApi } from '@/features/water/api'
 import type { MLAnomalyPoint, MLAnomalyHistory } from '@/features/water/types'
 import { fmtNumber, fmtDateTime, timeAgo } from '@/lib/format'
 
-const GRID = '#e2e8f0'
-const AXIS = '#64748b'
+const GRID = 'rgb(var(--chart-grid))'
+const AXIS = 'rgb(var(--chart-axis))'
 const TOOLTIP_STYLE = {
-  contentStyle: { background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 },
-  labelStyle: { color: '#94a3b8' },
+  contentStyle: {
+    background: 'rgb(var(--chart-tooltip-bg))',
+    border: '1px solid rgb(var(--chart-tooltip-border))',
+    borderRadius: 8,
+    fontSize: 12,
+    color: 'rgb(var(--chart-tooltip-fg))',
+  },
+  labelStyle: { color: 'rgb(var(--chart-tooltip-fg))' },
 }
 
 const SEV_TONE: Record<string, string> = {
@@ -159,7 +165,14 @@ export function AssetAnomalyTab() {
         />
         <KpiCard
           label="Latest anomaly"
-          value={latest ? latest.asset.asset_name : '—'}
+          value={
+            latest ? (
+              <span title={latest.asset.asset_name}>{latest.asset.asset_name}</span>
+            ) : (
+              '—'
+            )
+          }
+          valueClassName="font-sans text-lg leading-tight"
           detail={
             latest ? (
               <span className="flex items-center gap-2">
@@ -260,8 +273,8 @@ export function AssetAnomalyTab() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                      <XAxis dataKey="t" tick={{ fontSize: 9, fill: AXIS }} interval="preserveStartEnd" />
-                      <YAxis domain={['auto', 'auto']} tick={{ fontSize: 9, fill: AXIS }} width={44} />
+                      <XAxis dataKey="t" tick={{ fontSize: 12, fill: AXIS }} interval="preserveStartEnd" />
+                      <YAxis domain={['auto', 'auto']} tick={{ fontSize: 12, fill: AXIS }} width={44} />
                       <RTooltip
                         {...TOOLTIP_STYLE}
                         formatter={(v: number) => [v.toFixed(3), 'Score']}
@@ -270,10 +283,10 @@ export function AssetAnomalyTab() {
                           if (!payload?.length) return null
                           const row = payload[0].payload as MLAnomalyPoint
                           return (
-                            <div className="rounded-lg border border-slate-700 bg-[#0f172a] px-3 py-2 text-[11px] text-slate-300">
-                              <p className="font-medium text-white">{fmtDateTime(row.observed_at)}</p>
+                            <div className="rounded-lg border border-line bg-surface px-3 py-2 text-caption text-ink-muted shadow-card">
+                              <p className="font-medium text-ink">{fmtDateTime(row.observed_at)}</p>
                               <p className="mt-1 font-mono">Score {row.anomaly_score.toFixed(3)}</p>
-                              <p className={row.is_anomaly ? 'text-red-400' : 'text-slate-400'}>
+                              <p className={row.is_anomaly ? 'text-crit' : 'text-ink-muted'}>
                                 {row.is_anomaly ? `Flagged · ${row.severity}` : 'Normal'}
                               </p>
                               <p className="mt-0.5 font-mono">
@@ -283,9 +296,9 @@ export function AssetAnomalyTab() {
                           )
                         }}
                       />
-                      <ReferenceLine y={0} stroke={AXIS} strokeDasharray="4 4" label={{ value: 'flag boundary', fontSize: 9, fill: AXIS, position: 'insideRight' }} />
-                      <ReferenceLine y={-0.15} stroke={SEV_FILL.MODERATE} strokeDasharray="4 4" label={{ value: 'MODERATE', fontSize: 9, fill: AXIS, position: 'insideRight' }} />
-                      <ReferenceLine y={-0.3} stroke={SEV_FILL.HIGH} strokeDasharray="4 4" label={{ value: 'HIGH', fontSize: 9, fill: AXIS, position: 'insideRight' }} />
+                      <ReferenceLine y={0} stroke={AXIS} strokeDasharray="4 4" label={{ value: 'flag boundary', fontSize: 12, fill: AXIS, position: 'insideRight' }} />
+                      <ReferenceLine y={-0.15} stroke={SEV_FILL.MODERATE} strokeDasharray="4 4" label={{ value: 'MODERATE', fontSize: 12, fill: AXIS, position: 'insideRight' }} />
+                      <ReferenceLine y={-0.3} stroke={SEV_FILL.HIGH} strokeDasharray="4 4" label={{ value: 'HIGH', fontSize: 12, fill: AXIS, position: 'insideRight' }} />
                       <Area
                         type="monotone"
                         dataKey="anomaly_score"
@@ -339,19 +352,19 @@ export function AssetAnomalyTab() {
                     margin={{ top: 5, right: 10, left: 0, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                    <XAxis dataKey="t" tick={{ fontSize: 9, fill: AXIS }} interval="preserveStartEnd" />
-                    <YAxis domain={['auto', 'auto']} tick={{ fontSize: 9, fill: AXIS }} width={44} />
+                    <XAxis dataKey="t" tick={{ fontSize: 12, fill: AXIS }} interval="preserveStartEnd" />
+                    <YAxis domain={['auto', 'auto']} tick={{ fontSize: 12, fill: AXIS }} width={44} />
                     <RTooltip
                       {...TOOLTIP_STYLE}
                       content={({ payload, label }) => {
                         if (!payload?.length) return null
                         const row = payload[0].payload as MLAnomalyPoint
                         return (
-                          <div className="rounded-lg border border-slate-700 bg-[#0f172a] px-3 py-2 text-[11px] text-slate-300">
-                            <p className="font-medium text-white">{label}</p>
+                          <div className="rounded-lg border border-line bg-surface px-3 py-2 text-caption text-ink-muted shadow-card">
+                            <p className="font-medium text-ink">{label}</p>
                             <p className="mt-1 font-mono">Level {fmtNumber(row.level_ft)} ft</p>
                             <p className="font-mono">In {fmtNumber(row.inflow_cusecs, 0)} · Out {fmtNumber(row.outflow_cusecs, 0)}</p>
-                            {row.is_anomaly && <p className="mt-0.5 text-red-400">Flagged {row.severity}</p>}
+                            {row.is_anomaly && <p className="mt-0.5 text-crit">Flagged {row.severity}</p>}
                           </div>
                         )
                       }}

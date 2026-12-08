@@ -31,7 +31,7 @@ function LevelGauge({ level, warning, danger, critical }: { level: number; warni
     <div className="space-y-3">
       <div className="flex justify-between items-baseline">
         <span className="text-sm font-medium text-ink-muted">Reservoir Level</span>
-        <span className="font-mono text-2xl font-bold text-white">{level.toFixed(2)} <span className="text-sm font-normal text-ink-subtle">ft</span></span>
+        <span className="font-mono text-2xl font-bold text-ink">{level.toFixed(2)} <span className="text-sm font-normal text-ink-subtle">ft</span></span>
       </div>
       <div className="relative h-3 rounded-full bg-surface-alt overflow-hidden">
         <div className={`absolute left-0 top-0 h-full ${color} rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
@@ -49,7 +49,7 @@ function TelemetryCard({ label, value, unit, accent }: { label: string; value: n
   return (
     <Card className="p-4">
       <p className="text-[10px] uppercase tracking-wider text-ink-subtle">{label}</p>
-      <p className={`text-xl font-bold font-mono mt-1 ${accent ?? 'text-white'}`}>
+      <p className={`text-xl font-bold font-mono mt-1 ${accent ?? 'text-ink'}`}>
         {value != null ? fmtNumber(value) : '\u2014'}
       </p>
       <p className="text-[11px] text-ink-subtle">{unit}</p>
@@ -168,14 +168,14 @@ export function AssetDetailClient() {
               title="Soft OT"
               subtitle={`${otRow.device_code} · ${otRow.mode} · official ${otRow.official_on || '—'}`}
             />
-            <CardBody className="flex flex-wrap items-center gap-4 text-sm text-slate-300">
+            <CardBody className="flex flex-wrap items-center gap-4 text-sm text-ink-muted">
               <span>Comms {otRow.comms_ok ? 'OK' : 'DOWN'}</span>
               <span>Gate cmd {otRow.ot?.gate_cmd_pct != null ? `${fmtNumber(otRow.ot.gate_cmd_pct)}%` : '—'}</span>
               <span>Feedback {otRow.ot?.gate_pos_pct != null ? `${fmtNumber(otRow.ot.gate_pos_pct)}%` : '—'}</span>
               {otRow.interlock_reasons?.length > 0 && (
-                <span className="text-amber-300">Interlocks: {otRow.interlock_reasons.join(', ')}</span>
+                <span className="text-warn">Interlocks: {otRow.interlock_reasons.join(', ')}</span>
               )}
-              <Link href={`/water/ot?asset=${assetId}`} className="text-sky-300 hover:underline">Open device</Link>
+              <Link href={`/water/ot?asset=${assetId}`} className="text-brand hover:underline">Open device</Link>
             </CardBody>
           </Card>
         )}
@@ -229,12 +229,12 @@ export function AssetDetailClient() {
                           <stop offset="95%" stopColor="#34d399" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#64748b' }} />
-                      <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} />
-                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#64748b' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+                      <XAxis dataKey="date" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
+                      <YAxis yAxisId="left" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
                       <RTooltip content={<ChartTooltip />} />
-                      <Legend wrapperStyle={{ fontSize: 11, color: '#94a3b8' }} />
+                      <Legend wrapperStyle={{ fontSize: 12, color: 'rgb(var(--chart-axis))' }} />
                       {asset.warning_level_ft && (
                         <ReferenceLine yAxisId="left" y={asset.warning_level_ft} stroke="#f59e0b" strokeDasharray="5 5" strokeOpacity={0.5} />
                       )}
@@ -282,7 +282,7 @@ export function AssetDetailClient() {
                   {latestFlood.flood_probability != null && (
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-ink-muted">Probability</span>
-                      <span className="text-sm font-semibold text-white">{(latestFlood.flood_probability * 100).toFixed(0)}%</span>
+                      <span className="text-sm font-semibold text-ink">{(latestFlood.flood_probability * 100).toFixed(0)}%</span>
                     </div>
                   )}
                   {latestFlood.flood_recommendation && (
@@ -388,10 +388,10 @@ export function AssetDetailClient() {
                     {observations.map((obs) => (
                       <tr key={obs.id} className="hover:bg-surface-alt transition-colors">
                         <td className="px-4 py-2.5 font-medium text-ink-muted">{new Date(obs.observed_at).toLocaleDateString()}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-white">{fmtNumber(obs.water_level_ft, 2)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-white">{fmtNumber(obs.inflow_cusecs)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-white">{fmtNumber(obs.outflow_cusecs)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-white">{fmtNumber(obs.discharge_cusecs)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-ink">{fmtNumber(obs.water_level_ft, 2)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-ink">{fmtNumber(obs.inflow_cusecs)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-ink">{fmtNumber(obs.outflow_cusecs)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-ink">{fmtNumber(obs.discharge_cusecs)}</td>
                         <td className="px-4 py-2.5 text-center">
                           <Badge tone={obs.data_status === 'Actual' ? 'emerald' : 'amber'}>{obs.data_status}</Badge>
                         </td>

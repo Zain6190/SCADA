@@ -29,8 +29,8 @@ Demo account: `admin` / `admin123` (role `admin`; see `08-rbac.md`).
 
 ## 2. Representative endpoints (all tested live)
 
-The suite `.\scripts\Test-API.ps1` executes exactly this set (18 requests, all HTTP 200
-on 2026-10-05):
+The suite `.\scripts\Test-API.ps1` executes exactly this set (22 requests, all HTTP 200
+on the defence machine):
 
 | # | Domain | Request | Proves |
 |---|--------|---------|--------|
@@ -46,12 +46,33 @@ on 2026-10-05):
 | 10 | Anomaly | `GET /water/ml/anomalies/1/history?days=30` | point-level anomaly scores |
 | 11 | Model governance | `GET /water/ml/model-performance` | 99 registered model records |
 | 12 | Indicators | `GET /water/indicators?limit=5` | weekly WAI rows |
-| 13 | Regions | `GET /water/regions` | 21 regions |
-| 14 | Alerts | `GET /water/stress-alerts?limit=5` | computed stress alerts |
-| 15 | Alerts | `GET /water/alerts/queue` | workflow queue (assign/escalate state) |
-| 16 | Maps | `GET /water/flood-map/territory` | district flood classification |
-| 17 | Soft OT | `GET /water/ot/status` | twin mode, interlocks, scenario coverage |
-| 18 | Sensors | `GET /water/sensors/status` | telemetry gateway status |
+| 13 | Surface water | `GET /water/surface-water` | weekly extent series, province/district rows, WAI context |
+| 14 | WAI trust | `GET /water/wai/today` | published WAI + snapshot provenance |
+| 15 | WAI validation | `GET /water/wai/validation` | scored forecasts, calibration, severity |
+| 16 | Regions | `GET /water/regions` | 21 regions |
+| 17 | Alerts | `GET /water/stress-alerts?limit=5` | computed stress alerts |
+| 18 | Alerts | `GET /water/alerts/queue` | workflow queue (assign/escalate state) |
+| 19 | Maps | `GET /water/flood-map/territory` | district flood classification |
+| 20 | Soft OT | `GET /water/ot/status` | twin mode, interlocks, scenario coverage |
+| 21 | Soft OT | `GET /water/ot/process-view` | per-asset mode/interlocks/divergence |
+| 22 | Sensors | `GET /water/sensors/status` | telemetry gateway status |
+
+Two read-only support endpoints feed the generated defence deck and are not counted in the 22-request smoke suite:
+`GET /water/demo/summary` (counts from the live DB) and `GET /water/wai/thresholds` (published WAI bands).
+
+### Surface-water contract
+
+`GET /water/surface-water` returns `latest_week` (latest complete week), `latest_observed_week`,
+`previous_week`, `surface_water_area_km2`, `surface_water_change_pct`, `partial_week`, `coverage`,
+`provinces`, `districts`, `series`, and `wai_context`.
+
+- Live coverage: **504 rows**, **24 weeks**, **21 regions** (7 provinces + 14 districts).
+- Headline week **2026-11-30** (latest complete): province-only total **33,053.57 km2**, prior week **58,676.06 km2**, **-43.67%**.
+- Current week **2026-12-07** is partial (`partial_week.observed_days = 2` of 7): **23,943.04 km2**. It is shown in the series but excluded from the headline and WoW comparison.
+- `coverage.last_week` is the latest observed week; `coverage.last_complete_week` and `coverage.is_partial_week` expose the distinction.
+- National KPI sums **province rows only**; district rows are 14 comparison rows and are not added again.
+- WAI context is latest (**2026-12-01**): mean **61.26**; 3 Severe, 5 Stressed, 7 Moderate, 6 Normal.
+- SPI is deferred in v1: only 7 of 21 regions have SPI-1/SPI-3, so it is not used as a headline signal.
 
 ## 3. Curl examples (copy-paste)
 
@@ -84,6 +105,9 @@ curl.exe -s -H $A "http://localhost:8100/water/ml/anomalies/1/history?days=30"
 
 # 8) weekly indicators
 curl.exe -s -H $A "http://localhost:8100/water/indicators?limit=5"
+
+# 8b) surface-water extent + WAI drought context
+curl.exe -s -H $A http://localhost:8100/water/surface-water
 
 # 9) stress alerts
 curl.exe -s -H $A "http://localhost:8100/water/stress-alerts?limit=5"
@@ -122,6 +146,9 @@ Mutating calls to demonstrate workflow (all reversible):
 `POST /water/alerts/{id}/assign`, `POST /water/alerts/{id}/instructions`,
 `POST /water/ot/hmi/setpoint`, `POST /water/ot/hmi/fault` (scenario injection),
 `POST /water/sensors/ingest`.
+The four Soft OT command POSTs (`tick`, `anchor`, `hmi/setpoint`, `hmi/fault`) are
+permission-guarded server-side (`AQUAVISION_ACKNOWLEDGE_ALERT` — operator tier and
+above): `401` without a bearer token, `403` without the permission; GET reads stay open.
 
 ## 5. Error and stream conventions
 
@@ -133,6 +160,6 @@ Mutating calls to demonstrate workflow (all reversible):
 ## 6. One-command verification
 
 ```powershell
-.\scripts\Test-API.ps1                  # read-only suite (18 requests)
+.\scripts\Test-API.ps1                  # read-only suite (22 requests)
 .\scripts\Test-API.ps1 -WithMutations   # + ack / setpoint / ingest
 ```

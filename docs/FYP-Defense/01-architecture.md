@@ -34,7 +34,7 @@ services/aquavision-service/
 ├── scheduler/         # background scheduler (see 03-scheduler.md)
 ├── ml/ + ml/models/   # inference code and trained artifacts
 ├── alembic/ migrations/          # schema migrations
-└── tests/             # pytest suite (422 tests)
+└── tests/             # pytest suite (434 tests)
 ```
 
 The FastAPI application is created in `services/aquavision-service/main.py:169-174`
@@ -44,11 +44,11 @@ installed immediately afterwards (`main.py:177-178`).
 ## 3. Router mounting
 
 All AquaVision endpoints share the prefix `/water` (`main.py:238`,
-`WATER_PREFIX = "/water"`). Routers are mounted in `main.py:241-263`:
+`WATER_PREFIX = "/water"`). Routers are mounted in `main.py:241-267`:
 
 | Group | Routers (mounting order) |
 |-------|--------------------------|
-| Core | `auth` (no prefix), `health` (no prefix), `validation`, `registry`, `overview`, `map_data`, `indicators`, `predictions`, `reports` |
+| Core | `auth` (no prefix), `health` (no prefix), `validation`, `registry`, `overview`, `map_data`, `indicators`, `surface_water`, `predictions`, `reports` |
 | Operations | `operational`, `regions`, `sensors`, `ot` (Soft OT), `channels` |
 | ML | `ml_router`, `ml_v2_router` (v2), `prediction_pipeline`, `ml_api` |
 | Alerts / maps | `stress_alerts`, `impact`, `flood_map`, `alert_workflow`, `stream` |
@@ -93,7 +93,7 @@ The dashboard authenticates with `POST /auth/login` and stores the JWT in
 * The build writes `out/`, which nginx serves; a trailing-slash `301` from nginx is
   therefore expected behaviour, not an error.
 * Water pages live under `src/app/water/` (overview at `src/app/water/page.tsx`,
-  plus `command-center`, `operator`, `analyst`, `indicators`, `regions`, `predictions`,
+  plus `command-center`, `operator`, `analyst`, `indicators`, `surface-water`, `regions`, `predictions`,
   `anomalies`, `ffd`, `map`, `flood-map`, `alerts`, `stress-alerts`, `sensors`, `ot`).
 * Navigation and access filtering are defined in
   `packages/dashboard/src/lib/navigation.ts:58-74` and `src/lib/permissions.ts`.

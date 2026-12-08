@@ -97,6 +97,81 @@ export interface WaterMap {
   features: MapFeature[]
 }
 
+export interface SurfaceWaterRegionRow {
+  region_id: number
+  region_name: string
+  region_type: string
+  parent_region_id?: number | null
+  parent_region_name?: string | null
+  water_area_km2?: number | null
+  prev_water_area_km2?: number | null
+  change_pct?: number | null
+  ndwi_mean?: number | null
+  mndwi_mean?: number | null
+  cloud_pct?: number | null
+  wai_score?: number | null
+  severity?: string | null
+  wai_week?: string | null
+}
+
+export interface SurfaceWaterPoint {
+  week_start_date: string
+  water_area_km2?: number | null
+  change_pct?: number | null
+  avg_cloud_pct?: number | null
+}
+
+export interface SurfaceWaterCoverage {
+  surface_rows: number
+  surface_regions: number
+  weeks: number
+  first_week?: string | null
+  last_week?: string | null
+  last_complete_week?: string | null
+  as_of_date?: string | null
+  is_partial_week?: boolean
+  province_count: number
+  district_count: number
+  source_version?: string | null
+  data_status?: string | null
+}
+
+export interface SurfaceWaterPartialWeek {
+  week_start_date: string
+  water_area_km2?: number | null
+  change_pct?: number | null
+  avg_cloud_pct?: number | null
+  observed_days: number
+  total_days: number
+}
+
+export interface SurfaceWaterWaiContext {
+  week_start_date?: string | null
+  regions: number
+  avg_wai?: number | null
+  critical: number
+  severe: number
+  stressed: number
+  moderate: number
+  normal: number
+  source_version?: string | null
+  model_version?: string | null
+}
+
+export interface SurfaceWaterResponse {
+  latest_week?: string | null
+  latest_observed_week?: string | null
+  previous_week?: string | null
+  surface_water_area_km2?: number | null
+  surface_water_change_pct?: number | null
+  partial_week?: SurfaceWaterPartialWeek | null
+  coverage: SurfaceWaterCoverage
+  provinces: SurfaceWaterRegionRow[]
+  districts: SurfaceWaterRegionRow[]
+  series: SurfaceWaterPoint[]
+  wai_context: SurfaceWaterWaiContext
+}
+
 // View models (Post-mapper, far safer for the UI)
 export interface RegionVM {
   id: number
@@ -813,4 +888,176 @@ export interface InstructionTemplate {
   title: string
   text: string
   report_fields: string[]
+}
+
+// ─── WAI trust & validation ────────────────────────────────────────────────
+
+export type WaiCrossCheckStatus = 'VERIFIED' | 'MISMATCH' | 'NOT_COMPARABLE' | 'NO_SOURCE'
+export type WaiVerdict = 'VERIFIED' | 'PROVISIONAL' | 'MISMATCH' | 'UNVERIFIABLE'
+export type WaiCheckStatus = 'pass' | 'warn' | 'fail'
+
+export interface WaiComponentStatus {
+  key: string
+  label: string
+  weight: number
+  present: boolean
+  value: number | null
+  note?: string | null
+}
+
+export interface WaiRegionToday {
+  region_id: number
+  region_name?: string | null
+  wai_score: number | null
+  severity?: string | null
+  quality_status?: string | null
+  is_complete_period: boolean
+  components: WaiComponentStatus[]
+  severity_consistent: boolean
+  score_in_range: boolean
+}
+
+export interface WaiRawRegionCheck {
+  region_id: number
+  region_name?: string | null
+  db_wai: number | null
+  raw_wai: number | null
+  delta: number | null
+  matched: boolean | null
+  reason?: string | null
+}
+
+export interface WaiCrossCheck {
+  status: WaiCrossCheckStatus
+  source: string
+  source_version?: string | null
+  source_latest_month?: string | null
+  tolerance: number
+  compared: number
+  matched: number
+  max_abs_delta: number | null
+  mean_delta: number | null
+  regions: WaiRawRegionCheck[]
+  note: string
+}
+
+export interface WaiCrossCheckSummary {
+  week_start_date: string
+  status: WaiCrossCheckStatus
+  compared: number
+  matched: number
+  max_abs_delta: number | null
+}
+
+export interface WaiProvenance {
+  table: string
+  week_start_date: string
+  source_observed_at?: string | null
+  last_validated_at?: string | null
+  data_source_version?: string | null
+  wai_model_version?: string | null
+  data_provider?: string | null
+  quality_status?: string | null
+  is_complete_period: boolean
+  missing_components: string[]
+  freshness_days: number | null
+  source_observed_in_future: boolean
+  source_snapshot_sha256?: string | null
+  source_snapshot_mtime?: string | null
+  recorded_snapshot_sha256?: string | null
+  source_snapshot_matches?: boolean | null
+}
+
+export interface WaiCheck {
+  key: string
+  label: string
+  status: WaiCheckStatus
+  detail: string
+}
+
+export interface WaiTodayResponse {
+  as_of: string
+  week_start_date: string
+  national_avg_wai: number | null
+  national_severity?: string | null
+  regions_monitored: number
+  regions: WaiRegionToday[]
+  provenance: WaiProvenance
+  checks: WaiCheck[]
+  cross_check: WaiCrossCheck
+  recent_checks: WaiCrossCheckSummary[]
+  last_verified_week?: string | null
+  latest_complete_week?: string | null
+  verdict: WaiVerdict
+  verdict_label: string
+  verdict_detail: string
+}
+
+export interface WaiThresholdsResponse {
+  wai_critical_min: number
+  wai_severe_min: number
+  wai_stressed_min: number
+  wai_moderate_min: number
+  source: string
+}
+
+export interface WaiReliability {
+  tier: string
+  label: string
+  tone: string
+}
+
+export interface WaiValidationWeek {
+  target_week_start_date: string
+  model_version: string
+  n: number
+  n_scored: number
+  n_pending: number
+  predicted_avg: number | null
+  actual_avg: number | null
+  mae: number | null
+  mape: number | null
+  bias: number | null
+  hit_rate_10: number | null
+  mean_confidence: number | null
+  status: 'SCORED' | 'PENDING'
+}
+
+export interface WaiValidationRegion {
+  region_id: number
+  region_name?: string | null
+  target_week_start_date: string
+  model_version: string
+  predicted: number | null
+  actual: number | null
+  error: number | null
+  abs_error: number | null
+  confidence: number | null
+  in_band: boolean | null
+  actual_quality?: string | null
+}
+
+export interface WaiValidationResponse {
+  as_of: string
+  n_scored: number
+  n_pending: number
+  n_regions: number
+  mae: number | null
+  rmse: number | null
+  mape: number | null
+  bias: number | null
+  hit_rate_10: number | null
+  mean_confidence: number | null
+  band_coverage_80: number | null
+  calibration_gap: number | null
+  severity_n: number
+  severity_accuracy: number | null
+  severity_within_one: number | null
+  reliability: WaiReliability
+  latest_scored_week?: string | null
+  latest_scored_model?: string | null
+  latest_pending_week?: string | null
+  weeks: WaiValidationWeek[]
+  regions: WaiValidationRegion[]
+  note: string
 }

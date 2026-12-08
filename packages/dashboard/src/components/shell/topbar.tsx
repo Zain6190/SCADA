@@ -37,8 +37,9 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
         >
           <Menu className="h-4 w-4" />
         </button>
-        <span className="hidden text-[11px] font-medium uppercase tracking-[0.2em] text-ink-subtle sm:block">
-          Indus Basin · Water Distribution & Irrigation SCADA
+        <span className="hidden whitespace-nowrap text-caption font-medium uppercase tracking-[0.2em] text-ink-subtle sm:block">
+          <span className="2xl:hidden">IBCP-SCADA · Water SCADA</span>
+          <span className="hidden 2xl:inline">Indus Basin · Water Distribution & Irrigation SCADA</span>
         </span>
       </div>
 
@@ -60,19 +61,19 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
         >
           <Bell className="h-4 w-4" />
           {openCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-crit text-[9px] font-bold text-white">
+            <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-crit text-micro font-bold text-white">
               {openCount}
             </span>
           )}
         </Link>
-        <div className="hidden items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 md:flex">
+        <div className="hidden items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 md:flex">
           <User className="h-4 w-4 text-ink-muted" />
           {/* Never guess the identity: showing a default role before the
               session resolves flashed the wrong user on every page load. */}
           {loading || !user ? (
             <span className="h-3 w-20 animate-pulse rounded bg-surface-alt" aria-hidden />
           ) : (
-            <span className="text-xs text-ink-muted">{user.full_name || user.username}</span>
+            <span className="text-sm text-ink-muted">{user.full_name || user.username}</span>
           )}
         </div>
         <button
