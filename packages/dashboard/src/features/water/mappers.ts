@@ -105,7 +105,41 @@ export function regionNameById(
   return regions.find((r) => r.id === id)?.name ?? `Region #${id}`
 }
 
+// The operational API reports official IRSA/FFD units (feet, cusecs); the
+// operator console displays metres and m³/s, so convert at the boundary.
+const FT_TO_M = 0.3048
+const CUSEC_TO_CUMEC = 0.0283168
+
+function ftToM(v: unknown): number | null {
+  return v == null ? null : Math.round(Number(v) * FT_TO_M * 100) / 100
+}
+
+function cusecToCumec(v: unknown): number | null {
+  return v == null ? null : Math.round(Number(v) * CUSEC_TO_CUMEC * 10) / 10
+}
+
+function officialStatus(status: unknown): string | null {
+  if (status == null) return null
+  const s = String(status)
+  return /OFFICIAL/i.test(s) ? 'Official' : s
+}
+
 export function mapAssetTelemetry(raw: any): AssetTelemetryVM {
+  // Operational reading: { observed_at, water_level_ft, inflow_cusecs, ... }
+  if (raw && ('observed_at' in raw || 'water_level_ft' in raw)) {
+    return {
+      id: raw.id,
+      assetId: raw.asset_id,
+      recordedAt: raw.observed_at,
+      reservoirLevelM: ftToM(raw.water_level_ft),
+      storagePct: raw.storage_percent ?? null,
+      inflowCumecs: cusecToCumec(raw.inflow_cusecs),
+      outflowCumecs: cusecToCumec(raw.outflow_cusecs),
+      dischargeCumecs: cusecToCumec(raw.discharge_cusecs),
+      dataStatus: officialStatus(raw.data_status),
+      source: raw.source ?? null,
+    }
+  }
   return {
     id: raw.id,
     assetId: raw.asset_id,
@@ -121,12 +155,29 @@ export function mapAssetTelemetry(raw: any): AssetTelemetryVM {
 }
 
 export function mapAssetSummary(raw: any): AssetSummaryVM {
+  // /operational/assets carries the latest official reading inline
+  // (current_level_ft, current_inflow, ...) instead of a nested `latest`.
+  const operationalLatest: AssetTelemetryVM | null =
+    raw.last_observed_at != null
+      ? {
+          id: raw.id,
+          assetId: raw.id,
+          recordedAt: raw.last_observed_at,
+          reservoirLevelM: ftToM(raw.current_level_ft),
+          storagePct: null,
+          inflowCumecs: cusecToCumec(raw.current_inflow),
+          outflowCumecs: cusecToCumec(raw.current_outflow),
+          dischargeCumecs: cusecToCumec(raw.current_discharge),
+          dataStatus: 'Official',
+          source: raw.latest_source ?? null,
+        }
+      : null
   return {
     id: raw.id,
-    name: raw.name,
+    name: raw.name ?? raw.canonical_name,
     assetType: raw.asset_type,
     regionId: raw.region_id,
-    latest: raw.latest ? mapAssetTelemetry(raw.latest) : null,
+    latest: raw.latest ? mapAssetTelemetry(raw.latest) : operationalLatest,
   }
 }
 

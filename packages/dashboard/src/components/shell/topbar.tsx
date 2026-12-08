@@ -2,7 +2,6 @@
 
 // packages/dashboard/src/components/shell/topbar.tsx
 import { useAuth } from '@/context/AuthContext'
-import { SystemStatusIndicator } from '@/components/shell/system-status'
 import { LogOut, Bell, Menu, User, BookOpen } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { API_BASE_URL } from '@/lib/config'
@@ -44,7 +43,6 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
       </div>
 
       <div className="flex items-center gap-3">
-        <SystemStatusIndicator />
         {/* Reachable from every page: the console is full of domain jargon. */}
         <Link
           href="/key-terms"

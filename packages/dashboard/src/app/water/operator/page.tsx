@@ -46,6 +46,7 @@ const ASSET_TYPE_LABEL: Record<string, string> = {
   reservoir: 'Reservoir',
   river: 'River',
   canal: 'Channel',
+  river_station: 'River station',
 }
 
 type BadgeTone = 'slate' | 'sky' | 'emerald' | 'amber' | 'violet' | 'red'

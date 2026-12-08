@@ -211,17 +211,17 @@ export const waterApi = {
   },
 
   getAssetReadings: async (assetId: number, limit = 60): Promise<AssetReading[]> => {
-    const { data } = await waterClient.get(`/assets/${assetId}/readings`, { params: { limit } })
+    const { data } = await waterClient.get(`/operational/assets/${assetId}/readings`, { params: { limit } })
     return data
   },
 
   getAssetNotes: async (assetId: number): Promise<AssetOperationalNote[]> => {
-    const { data } = await waterClient.get(`/assets/${assetId}/notes`)
+    const { data } = await waterClient.get(`/operational/assets/${assetId}/notes`)
     return data
   },
 
   addAssetNote: async (assetId: number, note: string): Promise<AssetOperationalNote> => {
-    const { data } = await waterClient.post(`/assets/${assetId}/notes`, { note })
+    const { data } = await waterClient.post(`/operational/assets/${assetId}/notes`, { note })
     return data
   },
 
