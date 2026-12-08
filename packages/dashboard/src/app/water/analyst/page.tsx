@@ -27,6 +27,7 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   quantile_q10_q90: { label: 'Quantile 80% CI', tone: 'ok' },
   residual_p90: { label: 'Residual ±p90', tone: 'info' },
   physics_band: { label: 'Physics band', tone: 'info' },
+  persistence_band: { label: 'Persistence band', tone: 'info' },
   r2_band: { label: 'Quality band', tone: 'warn' },
   pct_heuristic: { label: '±15% heuristic', tone: 'neutral' },
 }
@@ -172,6 +173,7 @@ function HorizonDropdown({
   forecast,
   coverage,
   backtest,
+  method,
   models,
   metricsLoading,
   alerts,
@@ -180,6 +182,7 @@ function HorizonDropdown({
   forecast?: V2LeadTimeForecast
   coverage?: number | null
   backtest?: V2AccuracyDetail | null
+  method?: string | null
   models: ModelPerformance[]
   metricsLoading: boolean
   alerts: Array<{ level: string; type: string; message: string }>
@@ -226,7 +229,12 @@ function HorizonDropdown({
             {backtest && backtest.n > 0 && (
               <div className={`rounded-lg border px-3 py-2 text-xs ${lowConfidence ? 'border-warn/30 bg-warn-soft' : 'border-line bg-surface-alt'}`}>
                 <p className="font-semibold text-ink">
-                  Backtest on official readings · {backtest.n} forecast{backtest.n === 1 ? '' : 's'}
+                  {method === 'persistence'
+                    ? "Persistence (today's flow) beat upstream routing in the backtest"
+                    : method === 'physics_routing'
+                      ? 'Upstream routing beat persistence in the backtest'
+                      : 'Backtest on official readings'}
+                  {' · '}{backtest.n} forecast{backtest.n === 1 ? '' : 's'}
                   {backtest.last_scored ? ` · last scored ${backtest.last_scored.slice(0, 10)}` : ''}
                 </p>
                 <p className="mt-0.5 text-ink-muted">
@@ -619,6 +627,7 @@ export default function AnalystWorkspacePage() {
                     forecast={prediction.predictions[`${days}_day`]}
                     coverage={prediction.model_metadata.ci_coverage_80?.[String(days)] ?? null}
                     backtest={prediction.model_metadata.accuracy_detail?.[String(days)] ?? null}
+                    method={prediction.model_metadata.method_by_lead?.[String(days)] ?? null}
                     models={modelsByHorizon.get(days) ?? []}
                     metricsLoading={modelsQuery.isPending}
                     alerts={prediction.alerts.filter((alert) => alert.lead_time === `${days}_day`)}

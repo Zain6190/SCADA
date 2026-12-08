@@ -70,6 +70,8 @@ function levelBar(asset: OperationalAsset): { pct: number; tone: Tone } | null {
 function methodLabel(method?: string): string {
   if (!method) return 'Model'
   if (method === 'physics_routing') return 'Physics routing'
+  if (method === 'persistence') return 'Persistence (skill-gated)'
+  if (method === 'skill_gated') return 'Skill-gated routing/persistence'
   if (method.startsWith('ml_xgboost_')) return `XGBoost ${method.slice('ml_xgboost_'.length)}`
   if (method === 'ml_xgboost') return 'XGBoost'
   return method

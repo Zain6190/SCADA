@@ -72,6 +72,23 @@ from deterministic threshold rules (`run_risk_alerts.py:11-14`: WAI < 25/40, rai
 anomaly < −30%, ET ≥ +25%). The classifier annotates; rules decide. Its confusion matrix
 is published in `metrics.json` for transparency.
 
+**Q11b. ⚠ Barrage forecast accuracy is too low — what did you do about it?**
+We benchmarked every forecast against **persistence** ("flow in *h* days = today's flow"),
+the standard hydrology baseline. Walk-forward backtest on official IRSA data
+(Jul–Dec 2026, 588 pairs): the upstream-routing forecast averaged **59 / 58 / 45 %**
+error at 3 / 7 / 14 days vs persistence **18 / 30 / 37 %**; on unseen Oct–Dec data
+**76 % vs 11 %** (3-day). Cause: summing upstream flow ignores **canal withdrawals**
+at the barrages (Sukkur routing error 187 %). Fix shipped: a **skill gate**
+(`ml/skill_gate.py`). For each barrage and horizon, routing is shown only if it beats
+persistence in the last 120 days; otherwise persistence is used. Confidence is now
+computed from the backtest of the method actually shown (previously it came from an
+unrelated XGBoost holdout, hence "0 %"). Live result: 3-day error is about 10–22 % on
+all routed assets. 14-day has only 2 scored pairs (Oct–Nov data gap), so it shows
+"Not yet validated". Where ML *does* beat persistence: Kabul monsoon, 3-day 33 % vs
+38 % and 14-day 44 % vs 77 %. That is why the gate is evaluated per season and per
+asset, not fixed. **Next:** model canal withdrawals (upstream − canal offtakes), add
+bias correction, collect multi-year history, and report NSE alongside MAPE.
+
 **Q12. How does anomaly detection work?**
 Per-asset IsolationForest over the last 370 days; anomaly ⟺ score < 0; bands
 HIGH < −0.30 / MODERATE < −0.15. Scores computed on the fly (cached by

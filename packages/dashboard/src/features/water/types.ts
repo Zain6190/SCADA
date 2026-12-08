@@ -663,7 +663,7 @@ export interface V2DischargePrediction {
   confidence_upper_cusecs: number
   unit: string
   // Interval provenance: quantile_q10_q90 | residual_p90 | r2_band |
-  // physics_band | pct_heuristic (null = no prediction)
+  // physics_band | persistence_band | pct_heuristic (null = no prediction)
   ci_method?: string | null
 }
 
@@ -726,6 +726,8 @@ export interface V2AssetPrediction {
     // null for physics assets / models without quantile intervals
     ci_coverage_80?: Record<string, number> | null
     accuracy_detail?: Record<string, V2AccuracyDetail> | null
+    /** Skill gate choice per horizon: 'persistence' | 'physics_routing' */
+    method_by_lead?: Record<string, string> | null
   }
 }
 

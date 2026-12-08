@@ -44,6 +44,7 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: 'emerald' | 'sky' 
   quantile_q10_q90: { label: 'Quantile 80% CI', tone: 'emerald' },
   residual_p90: { label: 'Residual ±p90', tone: 'sky' },
   physics_band: { label: 'Physics band', tone: 'sky' },
+  persistence_band: { label: 'Persistence band', tone: 'sky' },
   r2_band: { label: 'Quality band', tone: 'amber' },
   pct_heuristic: { label: '±15% heuristic', tone: 'neutral' },
 }
