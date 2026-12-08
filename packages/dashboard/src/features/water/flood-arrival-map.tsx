@@ -198,17 +198,69 @@ function makeArrowIcon(from: [number, number], to: [number, number]): L.DivIcon 
   })
 }
 
-function FitBounds({ assets, districtKey }: { assets: AssetReading[]; districtKey: string | null }) {
+// Label placement per asset so neighbouring labels never stack on top of each
+// other (the northern cluster Tarbela / Kabul / Mangla / Kalabagh / Chashma sits
+// within ~1° of each other). Unknown assets fall back to the right.
+type LabelDir = 'left' | 'right' | 'top' | 'bottom'
+const LABEL_PLACEMENT: Record<number, { direction: LabelDir; offset: [number, number] }> = {
+  1: { direction: 'top', offset: [0, -10] },     // Tarbela
+  2: { direction: 'right', offset: [10, -4] },   // Mangla
+  3: { direction: 'left', offset: [-10, 8] },    // Chashma
+  4: { direction: 'left', offset: [-10, -6] },   // Kalabagh
+  5: { direction: 'right', offset: [10, 0] },    // Taunsa
+  6: { direction: 'left', offset: [-10, 0] },    // Guddu
+  7: { direction: 'right', offset: [10, 0] },    // Sukkur
+  8: { direction: 'right', offset: [10, 0] },    // Kotri
+  9: { direction: 'left', offset: [-10, 0] },    // Kabul @ Nowshera
+  10: { direction: 'right', offset: [10, 4] },   // Chenab @ Marala
+  11: { direction: 'right', offset: [10, 0] },   // Panjnad
+}
+
+function shortAssetName(name: string): string {
+  return name.replace(/\s+(Reservoir|Barrage)$/i, '').replace(/\s*\(Indus\)$/i, '')
+}
+
+function probabilityColor(severity?: string): string {
+  if (severity === 'HIGH') return 'rgb(var(--sev-critical))'
+  if (severity === 'MEDIUM') return 'rgb(var(--sev-severe))'
+  return 'rgb(var(--sev-normal))'
+}
+
+function FitBounds({
+  assets,
+  districtKey,
+  selectedAssetId,
+  segments,
+}: {
+  assets: AssetReading[]
+  districtKey: string | null
+  selectedAssetId?: number | null
+  segments: ArrivalSegment[]
+}) {
   const map = useMap()
   const lastFit = useRef<string | null>(null)
   useEffect(() => {
-    const key = districtKey || '__overview__'
+    // Selected station: frame its whole downstream route once the impact
+    // segments arrive. Overview: frame every station. District: FocusDistrict.
+    const routeIds = selectedAssetId
+      ? Array.from(new Set([selectedAssetId, ...segments.flatMap((s) => [s.from_id, s.to_id])]))
+      : []
+    const key = districtKey
+      ? `district:${districtKey}`
+      : selectedAssetId
+        ? `asset:${selectedAssetId}:${routeIds.join(',')}`
+        : '__overview__'
     if (lastFit.current === key) return
     lastFit.current = key
     if (districtKey) return
-    const positions = assets
+    const pool = selectedAssetId ? assets.filter((a) => routeIds.includes(a.id)) : assets
+    const positions = pool
       .map((a) => (a.lat != null && a.lng != null ? ([a.lat, a.lng] as [number, number]) : null))
       .filter((c): c is [number, number] => c != null)
+    if (selectedAssetId && positions.length === 1) {
+      map.setView(positions[0], Math.max(map.getZoom(), 7))
+      return
+    }
     if (!positions.length) {
       map.fitBounds([[24, 63], [37, 78]])
       return
@@ -219,7 +271,7 @@ function FitBounds({ assets, districtKey }: { assets: AssetReading[]; districtKe
       [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]],
       { padding: [40, 40] }
     )
-  }, [districtKey, assets, map])
+  }, [districtKey, selectedAssetId, segments, assets, map])
   return null
 }
 
@@ -341,7 +393,7 @@ export function FloodArrivalMap({
     <div className="relative overflow-hidden rounded-2xl" style={{ height }}>
       {/* Clear selection button inside map - top left */}
       {selectedAssetId && onAssetClick && (
-        <div className="absolute top-4 left-4 z-[1000]">
+        <div className="absolute top-4 right-4 z-[1000]">
           <button
             onClick={() => onAssetClick(null)}
             className="flex items-center gap-1.5 rounded-lg border border-brand/25 bg-surface px-3 py-2 text-[11px] font-medium text-brand backdrop-blur hover:bg-surface-alt hover:text-brand transition-colors shadow-lg"
@@ -352,24 +404,32 @@ export function FloodArrivalMap({
         </div>
       )}
 
-      {/* Paint-source badge - top right */}
-      {otTerritories.length > 0 && (
-        <div className="absolute top-4 right-4 z-[1000]">
-          {scenarioDistricts > 0 ? (
-            <div className="rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-right shadow-lg backdrop-blur">
-              <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-warn">Soft OT scenario</p>
-              <p className="m-0 text-[10px] text-ink-muted">
-                {scenarioDistricts} of {otTerritories.length} districts · rest official
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-lg border border-info/25 bg-info-soft px-3 py-2 text-right shadow-lg backdrop-blur">
-              <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-info">Official · IRSA / FFD</p>
-              <p className="m-0 text-[10px] text-ink-muted">No active Soft OT scenario</p>
-            </div>
-          )}
+      {/* Bottom-right overlay: data-source chip + one-row travel-time key. The
+          south-east corner (Rajasthan) holds no assets, so no station is hidden. */}
+      <div className="pointer-events-none absolute bottom-7 right-3 z-[1000] flex flex-col items-end gap-1.5">
+        {otTerritories.length > 0 && (
+          <div
+            className={`rounded-full border px-3 py-0.5 text-xs font-semibold shadow ${
+              scenarioDistricts > 0 ? 'border-warn/40 bg-warn-soft text-warn' : 'border-info/30 bg-info-soft text-info'
+            }`}
+          >
+            {scenarioDistricts > 0
+              ? `Soft OT scenario · ${scenarioDistricts}/${otTerritories.length} districts`
+              : 'Official IRSA / FFD data'}
+          </div>
+        )}
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/95 px-2.5 py-1 shadow">
+          <span className="text-xs font-semibold text-ink-muted">Arrives</span>
+          {[
+            ['#ef4444', '<6h'], ['#f97316', '<12h'], ['#eab308', '<24h'], ['#22c55e', '<48h'], ['#3b82f6', '48h+'],
+          ].map(([color, label]) => (
+            <span key={label} className="flex items-center gap-1 text-xs text-ink-muted">
+              <span className="block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+              {label}
+            </span>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Empty state - no assets from the official feed */}
       {assets.length === 0 && (
@@ -654,29 +714,26 @@ export function FloodArrivalMap({
               {hasAlert && !isSelected && <AlertPulseRing center={coords} color={statusColor} />}
 
               {showLabels && (
-                <Tooltip permanent direction="right" offset={[12, 0]} className="asset-label-tooltip">
-                  <div>
-                    <p className="text-[11px] font-bold m-0">{name}</p>
-                    {type && <p className="text-[9px] text-ink-muted m-0">{type}</p>}
-                    {asset.value != null && asset.unit && (
-                      <p className="text-[10px] m-0">
-                        <span
-                          className="inline-block h-1.5 w-1.5 rounded-full mr-1 align-middle"
-                          style={{ backgroundColor: fresh.color }}
-                        />
-                        {asset.value.toLocaleString()} {asset.unit}
-                      </p>
-                    )}
+                <Tooltip
+                  permanent
+                  direction={LABEL_PLACEMENT[id]?.direction ?? 'right'}
+                  offset={LABEL_PLACEMENT[id]?.offset ?? [10, 0]}
+                  className={`asset-label-tooltip${isSelected ? ' asset-label-selected' : ''}`}
+                  interactive={false}
+                >
+                  <span className="asset-label-row" title={name}>
+                    <span className="asset-label-dot" style={{ backgroundColor: fresh.color }} />
+                    <span className="asset-label-name">{shortAssetName(name)}</span>
                     {classification && (
-                      <p className="text-[10px] m-0 font-semibold" style={{ color: classification.severity === 'HIGH' ? 'rgb(var(--sev-critical))' : classification.severity === 'MEDIUM' ? 'rgb(var(--sev-severe))' : 'rgb(var(--sev-normal))' }}>
-                        Flood: {(classification.probability * 100).toFixed(0)}%
-                      </p>
+                      <span className="asset-label-prob" style={{ color: probabilityColor(classification.severity) }}>
+                        {(classification.probability * 100).toFixed(0)}%
+                      </span>
                     )}
-                  </div>
+                  </span>
                 </Tooltip>
               )}
 
-              <Popup>
+              <Popup autoPan={false}>
                 <div className="space-y-1.5 min-w-[180px]">
                   <div>
                     <p className="text-sm font-bold m-0">{name}</p>
@@ -696,7 +753,7 @@ export function FloodArrivalMap({
                     </div>
                   )}
                   {classification && (
-                    <p className="text-[11px] m-0 font-semibold" style={{ color: classification.severity === 'HIGH' ? 'rgb(var(--sev-critical))' : classification.severity === 'MEDIUM' ? 'rgb(var(--sev-severe))' : 'rgb(var(--sev-normal))' }}>
+                    <p className="text-[11px] m-0 font-semibold" style={{ color: probabilityColor(classification.severity) }}>
                       Flood Probability: {(classification.probability * 100).toFixed(0)}% ({classification.severity})
                     </p>
                   )}
@@ -777,7 +834,12 @@ export function FloodArrivalMap({
           )
         })}
 
-        <FitBounds assets={assets} districtKey={selectedDistrict} />
+        <FitBounds
+          assets={assets}
+          districtKey={selectedDistrict}
+          selectedAssetId={selectedAssetId}
+          segments={visibleSegments}
+        />
       </MapContainer>
     </div>
   )

@@ -222,209 +222,99 @@ export function FloodMapSidebar({
           <svg className="h-3.5 w-3.5 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
           Map Controls
         </h3>
-        {selectedAssetId && onClearSelection && (
-          <button
-            onClick={onClearSelection}
-            className="flex items-center gap-1 rounded-md bg-brand-soft px-2 py-1 text-[10px] text-brand hover:bg-brand-soft hover:text-brand transition-colors"
-          >
-            <X className="h-3 w-3" /> Back to Overview
-          </button>
-        )}
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <Section title="Scenario" icon={<FlaskConical className="h-3 w-3" />} defaultOpen={true}>
-          <div className="space-y-2">
-            {activeScenario.length > 0 ? (
-              <div className="rounded-lg border border-warn/25 bg-warn-soft px-2.5 py-2">
-                <p className="text-[11px] font-semibold text-warn">
-                  {activeScenario.length} district{activeScenario.length === 1 ? '' : 's'} on Soft OT scenario
-                </p>
-                {activeDevices.length > 0 && (
-                  <p className="text-[9px] text-ink-muted">{activeDevices.join(' · ')}</p>
-                )}
+
+        <Section title="At a glance" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>} defaultOpen={true}>
+          <div className="space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-[11px] text-ink-muted">Population at Risk</span>
+              <span className="text-[11px] font-semibold text-warn">{(totalPopulation / 1000000).toFixed(1)}M</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[11px] text-ink-muted">Alerted population</span>
+              <span className="text-[11px] font-semibold text-critical">{formatPeople(alertedPopulation)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[11px] text-ink-muted">Bridges</span>
+              <span className="text-[11px] font-semibold text-ink">{totalBridges}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[11px] text-ink-muted">Hospitals</span>
+              <span className="text-[11px] font-semibold text-ink">{totalHospitals}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[11px] text-ink-muted">Segments Visible</span>
+              <span className="text-[11px] font-semibold text-brand">{visibleSegments} / {totalSegments}</span>
+            </div>
+          </div>
+        </Section>
+
+        {selectedAssetId && (
+          <Section title="Impact Analysis" icon={<Activity className="h-3 w-3" />} defaultOpen={true}>
+            {calculating ? (
+              <p className="text-[11px] text-ink-muted animate-pulse">Calculating downstream impact… (about 15 s — routing the flow through every downstream reach)</p>
+            ) : impactSummary ? (
+              <div className="space-y-2">
+                <div className="rounded-lg bg-brand-soft border border-brand/25 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-wider text-ink-subtle mb-1">Source</p>
+                  <p className="text-xs font-semibold text-ink">{impactSummary.source_asset}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-surface border border-line px-3 py-2">
+                    <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Flow</p>
+                    <p className="text-[11px] font-semibold text-brand">{impactSummary.release_flow_cusecs?.toLocaleString()} cusecs</p>
+                  </div>
+                  <div className="rounded-lg bg-surface border border-line px-3 py-2">
+                    <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Travel</p>
+                    <p className="text-[11px] font-semibold text-brand">{formatTravel(impactSummary.total_travel_hours)}</p>
+                  </div>
+                </div>
+                <div className="rounded-lg bg-surface border border-line px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-wider text-ink-subtle mb-1">Population Exposed</p>
+                  <p className="text-lg font-bold text-warn">{(impactSummary.total_population_exposed / 1000000).toFixed(1)}M</p>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
+                    <p className="text-[9px] text-ink-subtle">Bridges</p>
+                    <p className="text-xs font-semibold text-ink">{impactSummary.total_bridges}</p>
+                  </div>
+                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
+                    <p className="text-[9px] text-ink-subtle">Hospitals</p>
+                    <p className="text-xs font-semibold text-ink">{impactSummary.total_hospitals}</p>
+                  </div>
+                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
+                    <p className="text-[9px] text-ink-subtle">Segments</p>
+                    <p className="text-xs font-semibold text-ink">{impactSummary.segments?.length}</p>
+                  </div>
+                </div>
+                <div className="rounded-lg bg-surface border border-line px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Furthest Asset</p>
+                  <p className="text-xs font-semibold text-brand">{impactSummary.furthest_asset}</p>
+                  <p className="text-[10px] text-ink-muted">
+                    {(() => {
+                      const arrival = formatArrival(impactSummary.furthest_arrival)
+                      return arrival.known
+                        ? `Arrives ${arrival.text}`
+                        : 'Arrival unknown — travel model incomplete for this chain'
+                    })()}
+                  </p>
+                </div>
               </div>
             ) : (
-              <p className="text-[11px] text-ink-subtle">All districts using official gauge data.</p>
+              <div className="space-y-1">
+                <p className="text-[11px] text-ink-subtle">No impact data</p>
+                {impactReason === 'no-flow' && (
+                  <p className="text-[10px] text-ink-subtle">No current flow reading for this asset, so downstream impact cannot be calculated.</p>
+                )}
+                {impactReason === 'failed' && (
+                  <p className="text-[10px] text-crit">Impact calculation failed — no result to show.</p>
+                )}
+              </div>
             )}
-
-            <label className="block">
-              <span className="text-[9px] uppercase tracking-wider text-ink-subtle">Target asset</span>
-              <select
-                value={scenarioAssetId ?? ''}
-                onChange={(e) => setScenarioAssetId(Number(e.target.value))}
-                disabled={scenarioBusy || scenarioTargets.length === 0}
-                className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px] text-ink focus:border-brand/50 focus:outline-none disabled:opacity-50"
-              >
-                {scenarioTargets.length === 0 && <option value="">No assets loaded</option>}
-                {scenarioTargets.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </label>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => scenarioAssetId != null && onRunScenario?.(scenarioAssetId, 'inflow_surge')}
-                disabled={scenarioBusy || scenarioAssetId == null || !onRunScenario}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-warn/25 bg-warn-soft px-2 py-1.5 text-[11px] font-medium text-warn hover:border-warn/50 transition-colors disabled:opacity-40"
-              >
-                {scenarioBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <FlaskConical className="h-3 w-3" />}
-                Inject surge
-              </button>
-              <button
-                type="button"
-                onClick={() => scenarioAssetId != null && onRunScenario?.(scenarioAssetId, 'clear')}
-                disabled={scenarioBusy || scenarioAssetId == null || !onRunScenario}
-                className="flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px] font-medium text-ink-muted hover:border-line-strong hover:text-ink transition-colors disabled:opacity-40"
-              >
-                Clear
-              </button>
-            </div>
-
-            {scenarioMessage && (
-              <p className={`text-[10px] ${scenarioMessage.tone === 'err' ? 'text-crit' : 'text-brand'}`}>
-                {scenarioMessage.text}
-              </p>
-            )}
-
-            <p className="text-[9px] text-ink-subtle">
-              Simulation — repaints district zones only; never writes official observations.
-            </p>
-          </div>
-        </Section>
-
-        <Section title="Layers" icon={<Layers className="h-3 w-3" />} defaultOpen={true}>
-          <div className="space-y-1">
-            {layers.map((l) => (
-              <label key={l.key} className="flex items-center gap-2.5 py-1 cursor-pointer group">
-                <input
-                  type="checkbox"
-                  checked={l.state}
-                  onChange={() => onToggleLayer(l.key)}
-                  className="h-3.5 w-3.5 rounded border-line-strong bg-surface-alt text-brand focus:ring-brand/25"
-                />
-                <span className="text-[11px] text-ink-muted group-hover:text-ink transition-colors">{l.label}</span>
-              </label>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Travel Time" icon={<Activity className="h-3 w-3" />} defaultOpen={true}>
-          <div className="space-y-1.5">
-            {TRAVEL_TIMES.map((t) => (
-              <div key={t.label} className="flex items-center gap-2">
-                <div className="w-6 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
-                <span className="text-[11px] text-ink-muted flex-1">{t.label}</span>
-                <span className="text-[9px] text-ink-subtle bg-surface-alt rounded px-1.5 py-0.5">{t.tag}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Status Severity" icon={<Gauge className="h-3 w-3" />} defaultOpen={true}>
-          <div className="space-y-1.5">
-            {STATUS_LEVELS.map((s) => (
-              <div key={s.label} className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }} />
-                <div className="flex-1 min-w-0">
-                  <span className="text-[11px] text-ink-muted">{s.label}</span>
-                  <p className="text-[9px] text-ink-subtle truncate">{s.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Data Freshness" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} defaultOpen={false}>
-          <div className="space-y-1.5">
-            {FRESHNESS.map((f) => (
-              <div key={f.label} className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: f.color }} />
-                <div className="flex-1 min-w-0">
-                  <span className="text-[11px] text-ink-muted">{f.label}</span>
-                  <p className="text-[9px] text-ink-subtle truncate">{f.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="text-[9px] text-ink-subtle mt-2">Age of the latest official gauge observation per asset.</p>
-        </Section>
-
-        <Section title="Flood Probability" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M2 12h20"/></svg>} defaultOpen={true}>
-          <div className="space-y-1.5">
-            {FLOOD_PROB.map((f) => (
-              <div key={f.label} className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: f.color }} />
-                <span className="text-[11px] text-ink-muted flex-1">{f.label}</span>
-                <span className="text-[9px] text-ink-subtle bg-surface-alt rounded px-1.5 py-0.5">{f.tag}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-[9px] text-ink-subtle mt-2">XGBoost (Tarbela/Mangla) or threshold fallback</p>
-        </Section>
-
-        <Section title="Rivers" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>} defaultOpen={false}>
-          <div className="space-y-1.5">
-            {Object.entries(RIVER_COLORS).map(([name, color]) => (
-              <div key={name} className="flex items-center gap-2">
-                <div className="w-6 h-1 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                <span className="text-[11px] text-ink-muted">{name}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Asset Types" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="10" r="3"/><path d="M12 21.7C17.3 17 20 13 20 10a8 8 0 1 0-16 0c0 3 2.7 7 8 11.7z"/></svg>} defaultOpen={false}>
-          <div className="space-y-1.5">
-            {[{ color: '#94a3b8', label: 'Dam' }, { color: '#f59e0b', label: 'Barrage' }, { color: '#a78bfa', label: 'Headworks' }].map((a) => (
-              <div key={a.label} className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: a.color }} />
-                <span className="text-[11px] text-ink-muted">{a.label}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Region alerts" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>} defaultOpen={true}>
-          <div className="mb-2 flex flex-wrap gap-x-2 gap-y-1">
-            {TERRITORY_SEVERITY.map((item) => (
-              <span key={item.label} className="flex items-center gap-1 text-[9px] text-ink-subtle">
-                <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: item.color }} />
-                {item.label}
-              </span>
-            ))}
-          </div>
-          <p className="text-[9px] text-ink-subtle mb-2">Zones are approximate planning boundaries, not official flood extents.</p>
-          {regionAlerts.length === 0 ? (
-            <p className="text-[11px] text-ink-subtle">No danger zones. A district is marked when its flood prediction reaches moderate severity.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {regionAlerts.map((alert) => {
-                const active = selectedDistrict === alert.district
-                const color = SEVERITY_COLOR[alert.severity] || '#f59e0b'
-                return (
-                  <button
-                    key={alert.district}
-                    type="button"
-                    onClick={() => onSelectDistrict?.(alert.district)}
-                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${active ? 'border-brand/50 bg-brand-soft' : 'border-line bg-surface hover:border-line-strong'}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-ink">{alert.district}</span>
-                      <span className="text-[9px] font-medium" style={{ color }}>{alert.severity}</span>
-                    </div>
-                    <p className="text-[10px] text-warn mt-0.5">{formatPeople(alert.population_exposed)} people</p>
-                    <p className="text-[9px] text-ink-subtle truncate">
-                      {alert.inside_count ?? alert.inside?.length ?? 0} places inside · {alert.bridges} bridges · {alert.hospitals} hospitals
-                    </p>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </Section>
+          </Section>
+        )}
 
         {selectedTerritory && (
           <Section title="Region impact" icon={<Activity className="h-3 w-3" />} defaultOpen={true}>
@@ -494,95 +384,44 @@ export function FloodMapSidebar({
           </Section>
         )}
 
-        <Section title="Visible Summary" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>} defaultOpen={true}>
-          <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-[11px] text-ink-muted">Population at Risk</span>
-              <span className="text-[11px] font-semibold text-warn">{(totalPopulation / 1000000).toFixed(1)}M</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[11px] text-ink-muted">Alerted population</span>
-              <span className="text-[11px] font-semibold text-critical">{formatPeople(alertedPopulation)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[11px] text-ink-muted">Bridges</span>
-              <span className="text-[11px] font-semibold text-ink">{totalBridges}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[11px] text-ink-muted">Hospitals</span>
-              <span className="text-[11px] font-semibold text-ink">{totalHospitals}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[11px] text-ink-muted">Segments Visible</span>
-              <span className="text-[11px] font-semibold text-brand">{visibleSegments} / {totalSegments}</span>
-            </div>
+        <Section title="Region alerts" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>} defaultOpen={true}>
+          <div className="mb-2 flex flex-wrap gap-x-2 gap-y-1">
+            {TERRITORY_SEVERITY.map((item) => (
+              <span key={item.label} className="flex items-center gap-1 text-[9px] text-ink-subtle">
+                <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: item.color }} />
+                {item.label}
+              </span>
+            ))}
           </div>
+          <p className="text-[9px] text-ink-subtle mb-2">Zones are approximate planning boundaries, not official flood extents.</p>
+          {regionAlerts.length === 0 ? (
+            <p className="text-[11px] text-ink-subtle">No danger zones. A district is marked when its flood prediction reaches moderate severity.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {regionAlerts.map((alert) => {
+                const active = selectedDistrict === alert.district
+                const color = SEVERITY_COLOR[alert.severity] || '#f59e0b'
+                return (
+                  <button
+                    key={alert.district}
+                    type="button"
+                    onClick={() => onSelectDistrict?.(alert.district)}
+                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${active ? 'border-brand/50 bg-brand-soft' : 'border-line bg-surface hover:border-line-strong'}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-ink">{alert.district}</span>
+                      <span className="text-[9px] font-medium" style={{ color }}>{alert.severity}</span>
+                    </div>
+                    <p className="text-[10px] text-warn mt-0.5">{formatPeople(alert.population_exposed)} people</p>
+                    <p className="text-[9px] text-ink-subtle truncate">
+                      {alert.inside_count ?? alert.inside?.length ?? 0} places inside · {alert.bridges} bridges · {alert.hospitals} hospitals
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </Section>
-
-        {selectedAssetId && (
-          <Section title="Impact Analysis" icon={<Activity className="h-3 w-3" />} defaultOpen={true}>
-            {calculating ? (
-              <p className="text-[11px] text-ink-muted animate-pulse">Calculating downstream impact...</p>
-            ) : impactSummary ? (
-              <div className="space-y-2">
-                <div className="rounded-lg bg-brand-soft border border-brand/25 px-3 py-2">
-                  <p className="text-[10px] uppercase tracking-wider text-ink-subtle mb-1">Source</p>
-                  <p className="text-xs font-semibold text-ink">{impactSummary.source_asset}</p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                    <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Flow</p>
-                    <p className="text-[11px] font-semibold text-brand">{impactSummary.release_flow_cusecs?.toLocaleString()} cusecs</p>
-                  </div>
-                  <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                    <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Travel</p>
-                    <p className="text-[11px] font-semibold text-brand">{formatTravel(impactSummary.total_travel_hours)}</p>
-                  </div>
-                </div>
-                <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-wider text-ink-subtle mb-1">Population Exposed</p>
-                  <p className="text-lg font-bold text-warn">{(impactSummary.total_population_exposed / 1000000).toFixed(1)}M</p>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
-                    <p className="text-[9px] text-ink-subtle">Bridges</p>
-                    <p className="text-xs font-semibold text-ink">{impactSummary.total_bridges}</p>
-                  </div>
-                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
-                    <p className="text-[9px] text-ink-subtle">Hospitals</p>
-                    <p className="text-xs font-semibold text-ink">{impactSummary.total_hospitals}</p>
-                  </div>
-                  <div className="rounded-lg bg-surface border border-line px-2 py-1.5 text-center">
-                    <p className="text-[9px] text-ink-subtle">Segments</p>
-                    <p className="text-xs font-semibold text-ink">{impactSummary.segments?.length}</p>
-                  </div>
-                </div>
-                <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-wider text-ink-subtle">Furthest Asset</p>
-                  <p className="text-xs font-semibold text-brand">{impactSummary.furthest_asset}</p>
-                  <p className="text-[10px] text-ink-muted">
-                    {(() => {
-                      const arrival = formatArrival(impactSummary.furthest_arrival)
-                      return arrival.known
-                        ? `Arrives ${arrival.text}`
-                        : 'Arrival unknown — travel model incomplete for this chain'
-                    })()}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <p className="text-[11px] text-ink-subtle">No impact data</p>
-                {impactReason === 'no-flow' && (
-                  <p className="text-[10px] text-ink-subtle">No current flow reading for this asset, so downstream impact cannot be calculated.</p>
-                )}
-                {impactReason === 'failed' && (
-                  <p className="text-[10px] text-crit">Impact calculation failed — no result to show.</p>
-                )}
-              </div>
-            )}
-          </Section>
-        )}
 
         <Section title="Arrival Timeline" icon={<Clock className="h-3 w-3" />} defaultOpen={true}>
           {arrivalSegments.length === 0 ? (
@@ -634,7 +473,7 @@ export function FloodMapSidebar({
           )}
         </Section>
 
-        <Section title="Arrival Horizon" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} defaultOpen={false}>
+        <Section title="Arrival Horizon" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} defaultOpen={true}>
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] text-ink-subtle">Show arrivals up to</span>
@@ -651,6 +490,160 @@ export function FloodMapSidebar({
             <div className="flex justify-between text-[9px] text-ink-subtle mt-1">
               <span>0h</span><span>12h</span><span>24h</span><span>48h</span><span>72h</span>
             </div>
+          </div>
+        </Section>
+
+        <Section title="Layers" icon={<Layers className="h-3 w-3" />} defaultOpen={true}>
+          <div className="space-y-1">
+            {layers.map((l) => (
+              <label key={l.key} className="flex items-center gap-2.5 py-1 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={l.state}
+                  onChange={() => onToggleLayer(l.key)}
+                  className="h-3.5 w-3.5 rounded border-line-strong bg-surface-alt text-brand focus:ring-brand/25"
+                />
+                <span className="text-[11px] text-ink-muted group-hover:text-ink transition-colors">{l.label}</span>
+              </label>
+            ))}
+          </div>
+        </Section>
+        <Section title="Scenario" icon={<FlaskConical className="h-3 w-3" />} defaultOpen={true}>
+          <div className="space-y-2">
+            {activeScenario.length > 0 ? (
+              <div className="rounded-lg border border-warn/25 bg-warn-soft px-2.5 py-2">
+                <p className="text-[11px] font-semibold text-warn">
+                  {activeScenario.length} district{activeScenario.length === 1 ? '' : 's'} on Soft OT scenario
+                </p>
+                {activeDevices.length > 0 && (
+                  <p className="text-[9px] text-ink-muted">{activeDevices.join(' · ')}</p>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-ink-subtle">All districts using official gauge data.</p>
+            )}
+
+            <label className="block">
+              <span className="text-[9px] uppercase tracking-wider text-ink-subtle">Target asset</span>
+              <select
+                value={scenarioAssetId ?? ''}
+                onChange={(e) => setScenarioAssetId(Number(e.target.value))}
+                disabled={scenarioBusy || scenarioTargets.length === 0}
+                className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px] text-ink focus:border-brand/50 focus:outline-none disabled:opacity-50"
+              >
+                {scenarioTargets.length === 0 && <option value="">No assets loaded</option>}
+                {scenarioTargets.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => scenarioAssetId != null && onRunScenario?.(scenarioAssetId, 'inflow_surge')}
+                disabled={scenarioBusy || scenarioAssetId == null || !onRunScenario}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-warn/25 bg-warn-soft px-2 py-1.5 text-[11px] font-medium text-warn hover:border-warn/50 transition-colors disabled:opacity-40"
+              >
+                {scenarioBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <FlaskConical className="h-3 w-3" />}
+                Inject surge
+              </button>
+              <button
+                type="button"
+                onClick={() => scenarioAssetId != null && onRunScenario?.(scenarioAssetId, 'clear')}
+                disabled={scenarioBusy || scenarioAssetId == null || !onRunScenario}
+                className="flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px] font-medium text-ink-muted hover:border-line-strong hover:text-ink transition-colors disabled:opacity-40"
+              >
+                Clear
+              </button>
+            </div>
+
+            {scenarioMessage && (
+              <p className={`text-[10px] ${scenarioMessage.tone === 'err' ? 'text-crit' : 'text-brand'}`}>
+                {scenarioMessage.text}
+              </p>
+            )}
+
+            <p className="text-[9px] text-ink-subtle">
+              Simulation — repaints district zones only; never writes official observations.
+            </p>
+          </div>
+        </Section>
+        <p className="px-4 pt-3 pb-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">Legend</p>
+
+        <Section title="Travel Time" icon={<Activity className="h-3 w-3" />} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {TRAVEL_TIMES.map((t) => (
+              <div key={t.label} className="flex items-center gap-2">
+                <div className="w-6 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
+                <span className="text-[11px] text-ink-muted flex-1">{t.label}</span>
+                <span className="text-[9px] text-ink-subtle bg-surface-alt rounded px-1.5 py-0.5">{t.tag}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Status Severity" icon={<Gauge className="h-3 w-3" />} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {STATUS_LEVELS.map((s) => (
+              <div key={s.label} className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }} />
+                <div className="flex-1 min-w-0">
+                  <span className="text-[11px] text-ink-muted">{s.label}</span>
+                  <p className="text-[9px] text-ink-subtle truncate">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Data Freshness" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {FRESHNESS.map((f) => (
+              <div key={f.label} className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: f.color }} />
+                <div className="flex-1 min-w-0">
+                  <span className="text-[11px] text-ink-muted">{f.label}</span>
+                  <p className="text-[9px] text-ink-subtle truncate">{f.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[9px] text-ink-subtle mt-2">Age of the latest official gauge observation per asset.</p>
+        </Section>
+
+        <Section title="Flood Probability" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M2 12h20"/></svg>} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {FLOOD_PROB.map((f) => (
+              <div key={f.label} className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: f.color }} />
+                <span className="text-[11px] text-ink-muted flex-1">{f.label}</span>
+                <span className="text-[9px] text-ink-subtle bg-surface-alt rounded px-1.5 py-0.5">{f.tag}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[9px] text-ink-subtle mt-2">XGBoost (Tarbela/Mangla) or threshold fallback</p>
+        </Section>
+
+        <Section title="Rivers" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {Object.entries(RIVER_COLORS).map(([name, color]) => (
+              <div key={name} className="flex items-center gap-2">
+                <div className="w-6 h-1 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
+                <span className="text-[11px] text-ink-muted">{name}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Asset Types" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="10" r="3"/><path d="M12 21.7C17.3 17 20 13 20 10a8 8 0 1 0-16 0c0 3 2.7 7 8 11.7z"/></svg>} defaultOpen={false}>
+          <div className="space-y-1.5">
+            {[{ color: '#94a3b8', label: 'Dam' }, { color: '#f59e0b', label: 'Barrage' }, { color: '#a78bfa', label: 'Headworks' }].map((a) => (
+              <div key={a.label} className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: a.color }} />
+                <span className="text-[11px] text-ink-muted">{a.label}</span>
+              </div>
+            ))}
           </div>
         </Section>
       </div>

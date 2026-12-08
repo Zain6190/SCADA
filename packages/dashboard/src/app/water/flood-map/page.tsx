@@ -32,19 +32,11 @@ export default function FloodMapPage() {
       <div className="space-y-4">
         <PageHeader
           title="Flood Arrival Map"
-          description="Live gauge readings with modelled downstream travel times. District zones are approximate planning boundaries filled from flood classifications."
+          description="Where a flood wave goes next and when it arrives — click a station for downstream impact, or a district for exposure."
           icon={<Map className="h-6 w-6" />}
           updatedAt={newestObservedAt}
           action={
             <div className="flex items-center gap-2">
-              {selectedAsset && (
-                <button
-                  onClick={() => setSelectedAsset(null)}
-                  className="flex items-center gap-1 rounded-lg bg-brand-soft px-3 py-1.5 text-xs text-brand hover:bg-brand-soft transition-colors"
-                >
-                  Back to Overview
-                </button>
-              )}
               {regionAlerts.length > 0 && (
                 <Badge tone="red">{regionAlerts.length} region alerts</Badge>
               )}
@@ -60,7 +52,7 @@ export default function FloodMapPage() {
         />
 
         <div className="relative">
-          <div className="flex gap-0 rounded-2xl border border-line overflow-hidden" style={{ height: 'calc(100vh - 220px)', minHeight: '600px' }}>
+          <div className="flex gap-0 rounded-2xl border border-line overflow-hidden" style={{ height: 'calc(100vh - 330px)', minHeight: '520px' }}>
             <div className="flex-1 relative">
               {loading ? (
                 <div className="flex h-full items-center justify-center bg-canvas">
@@ -93,7 +85,7 @@ export default function FloodMapPage() {
             </div>
 
             {/* Desktop sidebar */}
-            <div className="w-[280px] flex-shrink-0 hidden lg:block">
+            <div className="w-[300px] flex-shrink-0 hidden lg:block">
               <FloodMapSidebar
                 timeSlider={timeSlider}
                 onTimeSliderChange={setTimeSlider}
