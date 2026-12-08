@@ -15,8 +15,7 @@ Config lives in the repo:
 
 | File | Used by | Purpose |
 |---|---|---|
-| `railway.json` | Railway **api** service | Dockerfile build, health check `/health/live` (300 s for the first boot's schema setup), backend-only watch paths |
-| `railway.scheduler.json` | Railway **scheduler** service | same image, start command `python -m scheduler.main`, always restart |
+| `railway.json` | both Railway services | Dockerfile build + backend-only watch paths (build settings only) |
 | `packages/dashboard/vercel.json` | Vercel | Next.js build; skips the build when nothing under `packages/dashboard` changed |
 
 ## 1. Railway: API
@@ -27,12 +26,14 @@ Config lives in the repo:
    - `DATABASE_URL`: Neon connection string (same as `.env`)
    - `JWT_SECRET`: a new long random value (never the default)
    - `JWT_ALGORITHM=HS256`, `JWT_EXPIRE_MINUTES=480`, `LOG_FORMAT=json`
-4. Networking → Generate Domain. Check that `https://<domain>/health/live` returns `alive`.
+4. Settings → Healthcheck path `/health/live`, timeout `300` (first boot runs schema setup).
+5. Networking → Generate Domain. Check that `https://<domain>/health/live` returns `alive`.
 
 ## 2. Railway: scheduler
 
 1. Same project → New → GitHub repo → this repo again.
-2. Settings → Config-as-code path: `railway.scheduler.json`. Region: US East.
+2. Settings → Custom start command: `python -m scheduler.main`; restart policy Always; region US East.
+   (Railway no longer allows a per-service config file, so per-service settings live on the service.)
 3. Variables: same `DATABASE_URL` and `JWT_SECRET`, plus `ML_PIPELINE_ROOT=/ml-pipeline`.
 4. No domain is needed.
 5. **Stop the local scheduler** (`docker compose stop scheduler`) so two schedulers don't run against one database.

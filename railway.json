@@ -5,15 +5,10 @@
     "dockerfilePath": "Dockerfile",
     "watchPatterns": [
       "Dockerfile",
+      "railway.json",
       "services/aquavision-service/**",
       "services/ml-pipeline/**",
       "services/ot-runtime/**"
     ]
-  },
-  "deploy": {
-    "healthcheckPath": "/health/live",
-    "healthcheckTimeout": 300,
-    "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 5
   }
 }
