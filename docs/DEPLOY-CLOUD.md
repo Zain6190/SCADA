@@ -68,8 +68,11 @@ The local `ibcp-scheduler` container is stopped, so the Railway scheduler is the
 Restart it locally only if the cloud one is stopped.
 
 **Redeploying**
-- Frontend (deployed from the CLI, not linked to git):
-  `cd packages/dashboard; vercel deploy --prod`
+- Frontend: **automatic**. The Vercel project is linked to GitHub with Root Directory
+  `packages/dashboard`; a push that changes `packages/dashboard` builds and goes live, and
+  other pushes are skipped. Manual deploy: run `vercel deploy --prod` from the **repo root**
+  (the root `.vercelignore` uploads only the dashboard). Running it inside
+  `packages/dashboard` fails with "Root Directory does not exist".
 - Backend: Railway does not auto-deploy on push until its GitHub app has access to the repo
   (service → Settings → Source). Until then:
   `railway service redeploy` only restarts the *same* commit. To build the latest commit, use
