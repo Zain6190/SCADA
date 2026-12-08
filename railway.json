@@ -5,6 +5,7 @@
     "dockerfilePath": "Dockerfile",
     "watchPatterns": [
       "Dockerfile",
+      ".dockerignore",
       "railway.json",
       "services/aquavision-service/**",
       "services/ml-pipeline/**",
