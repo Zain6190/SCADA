@@ -198,69 +198,12 @@ def _open_alert_exists(db: Session, asset_id: int, alert_type: str) -> bool:
     return result > 0
 
 
-def _create_alert(
-    db: Session,
-    asset_id: int,
-    alert_type: str,
-    severity: str,
-    message: str,
-    triggered_value: float = None,
-    threshold_value: float = None,
-    observation_id: int = None,
-    reading_level_ft: float = None,
-    reading_inflow_cusecs: float = None,
-    reading_outflow_cusecs: float = None,
-    reading_discharge_cusecs: float = None,
-    rate_of_change_ft_6h: float = None,
-    alert_source: str = "RULE",
-    rule_version: str = None,
-    model_version: str = None,
-) -> WaterOperationalAlert:
-    """Create a new operational alert and log it."""
-    
-    # Calculate downstream impact if inflow data available
-    impact_summary = None
-    impact_population = None
-    impact_bridges = None
-    impact_hospitals = None
-    impact_furthest = None
-    impact_arrival_hours = None
-    
-    flow_cusecs = reading_inflow_cusecs or reading_discharge_cusecs
-    if flow_cusecs:
-        try:
-            flow_cusecs = float(flow_cusecs)
-        except (TypeError, ValueError):
-            flow_cusecs = None
-    if flow_cusecs and flow_cusecs > 100000:
-        try:
-            from infrastructure.impact.downstream_engine import DownstreamImpactEngine
-            from infrastructure.db.engine import engine as sa_engine
-            from datetime import datetime as dt
-            
-            impact_engine = DownstreamImpactEngine(sa_engine)
-            result = impact_engine.calculate(
-                source_asset_id=asset_id,
-                release_flow_cusecs=flow_cusecs,
-                release_time=dt.now(timezone.utc),
-            )
-            if result.segments:
-                impact_summary = f"{result.total_population_exposed:,} people, {result.total_bridges} bridges, {result.total_hospitals} hospitals"
-                impact_population = result.total_population_exposed
-                impact_bridges = result.total_bridges
-                impact_hospitals = result.total_hospitals
-                impact_furthest = result.furthest_asset
-                impact_arrival_hours = result.total_travel_hours
-                logger.info(f"Downstream impact calculated: {impact_summary}")
-        except Exception as e:
-            logger.warning(f"Failed to calculate downstream impact: {e}")
-
-    # Run flood classification if model available
+def _flood_classification(asset_id: int):
+    """Flood model output for an asset's recent official history, or Nones."""
     flood_prob = None
     flood_sev = None
     flood_conf = None
     flood_rec = None
-    
     try:
         from ml.models.flood_classifier import FloodClassifier
         from pathlib import Path
@@ -306,7 +249,77 @@ def _create_alert(
                     logger.info(f"Flood classification: probability={flood_prob:.3f}, severity={flood_sev}")
     except Exception as e:
         logger.warning(f"Failed to run flood classification: {e}")
+    return flood_prob, flood_sev, flood_conf, flood_rec
+
+
+def _create_alert(
+    db: Session,
+    asset_id: int,
+    alert_type: str,
+    severity: str,
+    message: str,
+    triggered_value: float = None,
+    threshold_value: float = None,
+    observation_id: int = None,
+    reading_level_ft: float = None,
+    reading_inflow_cusecs: float = None,
+    reading_outflow_cusecs: float = None,
+    reading_discharge_cusecs: float = None,
+    rate_of_change_ft_6h: float = None,
+    alert_source: str = "RULE",
+    rule_version: str = None,
+    model_version: str = None,
+    classify_flood: bool = True,
+) -> WaterOperationalAlert:
+    """Create a new operational alert and log it.
+
+    classify_flood=False skips the flood model. Soft OT alerts use it: the
+    model scores official observation history, which a simulated interlock
+    does not change, and loading it added seconds to every OT tick.
+    """
     
+    # Calculate downstream impact if inflow data available
+    impact_summary = None
+    impact_population = None
+    impact_bridges = None
+    impact_hospitals = None
+    impact_furthest = None
+    impact_arrival_hours = None
+    
+    flow_cusecs = reading_inflow_cusecs or reading_discharge_cusecs
+    if flow_cusecs:
+        try:
+            flow_cusecs = float(flow_cusecs)
+        except (TypeError, ValueError):
+            flow_cusecs = None
+    if flow_cusecs and flow_cusecs > 100000:
+        try:
+            from infrastructure.impact.downstream_engine import DownstreamImpactEngine
+            from infrastructure.db.engine import engine as sa_engine
+            from datetime import datetime as dt
+            
+            impact_engine = DownstreamImpactEngine(sa_engine)
+            result = impact_engine.calculate(
+                source_asset_id=asset_id,
+                release_flow_cusecs=flow_cusecs,
+                release_time=dt.now(timezone.utc),
+            )
+            if result.segments:
+                impact_summary = f"{result.total_population_exposed:,} people, {result.total_bridges} bridges, {result.total_hospitals} hospitals"
+                impact_population = result.total_population_exposed
+                impact_bridges = result.total_bridges
+                impact_hospitals = result.total_hospitals
+                impact_furthest = result.furthest_asset
+                impact_arrival_hours = result.total_travel_hours
+                logger.info(f"Downstream impact calculated: {impact_summary}")
+        except Exception as e:
+            logger.warning(f"Failed to calculate downstream impact: {e}")
+
+    # Run flood classification if model available
+    flood_prob = flood_sev = flood_conf = flood_rec = None
+    if classify_flood:
+        flood_prob, flood_sev, flood_conf, flood_rec = _flood_classification(asset_id)
+
     alert = WaterOperationalAlert(
         asset_id=asset_id,
         alert_type=alert_type,
@@ -1433,16 +1446,24 @@ def evaluate_ot_process(rows: list, db: Session = None) -> dict:
     created = 0
     resolved = 0
     try:
-        for item in ot_alert_candidates(rows):
-            asset_id = int(item["asset_id"])
-            alert_type = item["alert_type"]
-            open_alert = db.execute(
-                select(WaterOperationalAlert).where(
-                    WaterOperationalAlert.asset_id == asset_id,
-                    WaterOperationalAlert.alert_type == alert_type,
+        candidates = list(ot_alert_candidates(rows))
+        # One query for every open OT alert instead of one per candidate.
+        open_by_key = {}
+        types = sorted({c["alert_type"] for c in candidates})
+        if types:
+            for found in db.execute(
+                select(WaterOperationalAlert)
+                .where(
+                    WaterOperationalAlert.alert_type.in_(types),
                     WaterOperationalAlert.status.notin_([STATUS_RESOLVED, STATUS_FALSE_INVALID]),
                 )
-            ).scalars().first()
+                .order_by(WaterOperationalAlert.id)
+            ).scalars():
+                open_by_key.setdefault((found.asset_id, found.alert_type), found)
+        for item in candidates:
+            asset_id = int(item["asset_id"])
+            alert_type = item["alert_type"]
+            open_alert = open_by_key.get((asset_id, alert_type))
             if item.get("active"):
                 if open_alert is None:
                     _create_alert(
@@ -1453,6 +1474,7 @@ def evaluate_ot_process(rows: list, db: Session = None) -> dict:
                         item.get("message") or alert_type,
                         alert_source="SOFT_OT",
                         rule_version="soft_ot_v1",
+                        classify_flood=False,
                     )
                     created += 1
             elif open_alert is not None:

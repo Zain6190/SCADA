@@ -27,6 +27,7 @@ from infrastructure.ot.persist import (
     apply_official_anchor_now,
     get_runtime,
     ot_report_section,
+    rewind_ot_replay,
     run_ot_tick,
     seed_ot_catalog,
 )
@@ -74,11 +75,16 @@ def list_devices(db: Session = Depends(get_session)):
     runtime = get_runtime(db=db)
     live = {row["asset_id"]: row for row in runtime.device_status()}
     devices = db.execute(select(WaterOtDevice).order_by(WaterOtDevice.asset_id)).scalars().all()
-    out = []
-    for d in devices:
-        asset = db.get(WaterAsset, d.asset_id)
-        out.append(_device_payload(d, asset, live.get(d.asset_id, {})))
-    return out
+    assets = {
+        a.id: a
+        for a in db.execute(
+            select(WaterAsset).where(WaterAsset.id.in_({d.asset_id for d in devices}))
+        ).scalars()
+    } if devices else {}
+    return [
+        _device_payload(d, assets.get(d.asset_id), live.get(d.asset_id, {}))
+        for d in devices
+    ]
 
 
 @router.get("/devices/{device_id}")
@@ -92,14 +98,22 @@ def get_device(device_id: int, db: Session = Depends(get_session)):
     tags = db.execute(
         select(WaterOtTag).where(WaterOtTag.device_id == device.id).order_by(WaterOtTag.name)
     ).scalars().all()
+    # Latest value per tag in one round trip (DISTINCT ON uses the
+    # (tag_id, observed_at DESC) index) instead of one query per tag.
+    latest_by_tag = {}
+    if tags:
+        latest_by_tag = {
+            v.tag_id: v
+            for v in db.execute(
+                select(WaterOtTagValue)
+                .where(WaterOtTagValue.tag_id.in_([t.id for t in tags]))
+                .order_by(WaterOtTagValue.tag_id, desc(WaterOtTagValue.observed_at))
+                .distinct(WaterOtTagValue.tag_id)
+            ).scalars()
+        }
     latest = []
     for tag in tags:
-        val = db.execute(
-            select(WaterOtTagValue)
-            .where(WaterOtTagValue.tag_id == tag.id)
-            .order_by(desc(WaterOtTagValue.observed_at))
-            .limit(1)
-        ).scalar_one_or_none()
+        val = latest_by_tag.get(tag.id)
         latest.append({
             "name": tag.name,
             "tag_class": tag.tag_class,
@@ -180,6 +194,16 @@ def list_commands(limit: int = 50, db: Session = Depends(get_session)):
 @router.post("/tick", dependencies=[Depends(OT_COMMAND_GUARD)])
 def tick():
     return run_ot_tick(evaluate_thresholds=True)
+
+
+@router.post("/replay/rewind", dependencies=[Depends(OT_COMMAND_GUARD)])
+def rewind_replay():
+    """Restart the official-day replay from its first day. Simulation only."""
+    result = rewind_ot_replay()
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("reason") or "Replay cannot be rewound")
+    result["banner"] = "SIMULATION — does not control real infrastructure"
+    return result
 
 
 @router.post("/anchor", dependencies=[Depends(OT_COMMAND_GUARD)])

@@ -113,20 +113,25 @@ async def lifespan(app: FastAPI):
     logger.info("Background ingestion task started (IRSA every 2h, FFD every 6h)")
 
     async def background_ot_ticks():
+        interval = max(15, int(settings.SOFT_OT_TICK_SECONDS))
         await asyncio.sleep(2)
         while True:
             try:
                 from infrastructure.ot.persist import run_ot_tick
-                # Same reason: this ticks every 15s and touches the database,
-                # so on the loop it stalled requests on a fixed cadence.
+                # Worker thread: the tick touches the database, so on the loop
+                # it stalled requests on a fixed cadence.
                 result = await asyncio.to_thread(run_ot_tick, evaluate_thresholds=True)
                 logger.info("Soft OT tick %s published=%s", result.get("ticks"), (result.get("publish") or {}).get("accepted"))
             except Exception as e:
                 logger.warning("Soft OT tick failed: %s", e)
-            await asyncio.sleep(15)
+            await asyncio.sleep(interval)
 
-    ot_task = asyncio.create_task(background_ot_ticks())
-    logger.info("Soft OT runtime started (15s wall / 15 min simulated)")
+    ot_task = None
+    if settings.SOFT_OT_AUTO_TICK:
+        ot_task = asyncio.create_task(background_ot_ticks())
+        logger.info("Soft OT auto-tick on (every %ss wall / 15 min simulated)", settings.SOFT_OT_TICK_SECONDS)
+    else:
+        logger.info("Soft OT auto-tick off (SOFT_OT_AUTO_TICK=false); ticks run from the dashboard")
 
     async def keep_db_awake():
         """Hold the pooled connections open and the Neon compute running.
@@ -162,7 +167,8 @@ async def lifespan(app: FastAPI):
     if keepalive_task is not None:
         keepalive_task.cancel()
     ingestion_task.cancel()
-    ot_task.cancel()
+    if ot_task is not None:
+        ot_task.cancel()
     db_session.close()
 
 
