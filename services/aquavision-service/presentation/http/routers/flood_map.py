@@ -2,14 +2,22 @@
 # District polygons painted from the latest asset flood prediction, plus
 # region alerts for moderate severity and above.
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, desc, func, select
+from sqlalchemy import and_, desc, func, select, text
 from sqlalchemy.orm import Session
 
 from infrastructure.db.engine import get_session
 from infrastructure import territory_cache
-from infrastructure.db.models import WaterAsset, WaterAssetThreshold, WaterDownstreamImpact, WaterObservation, WaterOperationalAlert
+from infrastructure.db.models import WaterAsset, WaterAssetThreshold, WaterDownstreamImpact, WaterObservation, WaterOperationalAlert, WaterOtDevice
+from infrastructure.flood.district_forecast import (
+    ForecastRow,
+    RegionLite,
+    build_district_forecast,
+    geometry_from_geojson,
+    match_region_by_text,
+)
 from infrastructure.thresholds.engine import official_observation_clause
 from infrastructure.flood.territories import (
     AssetFlood,
@@ -145,6 +153,10 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
         logger.debug("Soft OT series not loaded; territory keeps official classifications")
         return payload
     by_asset = {int(row["asset_id"]): row for row in runtime.process_view()}
+    try:
+        devices = {d.asset_id: d.id for d in session.execute(select(WaterOtDevice)).scalars().all()}
+    except Exception:
+        devices = {}
     for feature in payload.get("features") or []:
         props = feature.get("properties") or {}
         row = by_asset.get(props.get("source_asset_id"))
@@ -157,6 +169,7 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
         props["ot_source"] = source
         props["ot_mode"] = row.get("mode")
         props["ot_device_code"] = row.get("device_code")
+        props["ot_device_id"] = devices.get(props.get("source_asset_id"))
         if source != "SOFT_OT_SCENARIO":
             continue
         aid = props.get("source_asset_id")
@@ -198,3 +211,123 @@ def get_flood_territory(session: Session = Depends(get_session)):
     if cached is not None:
         return cached
     return territory_cache.set_flood_territory(load_flood_territory(session))
+
+
+def load_district_forecast(session: Session) -> dict:
+    """Aggregate stored per-asset probabilities onto shared.regions polygons.
+
+    Assets link by point-in-polygon (smallest containing region wins), then by
+    district/province name text; forecasts come from the latest batch per
+    asset/model within 24 hours, horizons parsed from model_version.
+    """
+    region_rows = session.execute(
+        text(
+            """
+            SELECT r.id, r.name, r.type, p.name AS parent_name,
+                   ST_AsGeoJSON(r.geom) AS geom
+            FROM shared.regions r
+            LEFT JOIN shared.regions p ON p.id = r.parent_region_id
+            WHERE r.geom IS NOT NULL
+            ORDER BY r.id
+            """
+        )
+    ).mappings().all()
+    regions: list[RegionLite] = []
+    for row in region_rows:
+        geometry = geometry_from_geojson(row["geom"])
+        if geometry is None:
+            continue
+        regions.append(
+            RegionLite(
+                region_id=int(row["id"]),
+                name=row["name"],
+                region_type=row["type"],
+                parent_name=row["parent_name"],
+                geometry=geometry,
+            )
+        )
+
+    assets = session.execute(
+        text(
+            """
+            SELECT id, canonical_name, district, province, latitude, longitude
+            FROM aquavision.water_assets
+            WHERE is_active = TRUE
+            """
+        )
+    ).mappings().all()
+
+    located = session.execute(
+        text(
+            """
+            SELECT DISTINCT ON (a.id) a.id AS asset_id, r.id AS region_id
+            FROM aquavision.water_assets a
+            JOIN shared.regions r
+              ON r.geom IS NOT NULL
+             AND ST_Contains(
+                    r.geom,
+                    ST_SetSRID(ST_MakePoint(a.longitude, a.latitude), 4326)
+                 )
+            WHERE a.is_active = TRUE
+              AND a.latitude IS NOT NULL
+              AND a.longitude IS NOT NULL
+            ORDER BY a.id, ST_Area(r.geom)
+            """
+        )
+    ).mappings().all()
+    asset_region = {int(row["asset_id"]): int(row["region_id"]) for row in located}
+
+    asset_names: dict[int, str] = {}
+    unmapped: list[str] = []
+    for asset in assets:
+        asset_id = int(asset["id"])
+        asset_names[asset_id] = asset["canonical_name"]
+        if asset_id in asset_region:
+            continue
+        matched = match_region_by_text(asset["district"], asset["province"], regions)
+        if matched is not None:
+            asset_region[asset_id] = matched
+        else:
+            unmapped.append(asset["canonical_name"])
+
+    forecast_rows = session.execute(
+        text(
+            """
+            SELECT DISTINCT ON (asset_id, model_version)
+                   asset_id, model_version, flood_probability, highflow_probability
+            FROM aquavision.water_asset_forecasts
+            WHERE created_at > now() - interval '24 hours'
+            ORDER BY asset_id, model_version, created_at DESC
+            """
+        )
+    ).mappings().all()
+    forecasts = [
+        ForecastRow(
+            asset_id=int(row["asset_id"]),
+            model_version=row["model_version"],
+            flood_probability=_f(row["flood_probability"]),
+            highflow_probability=_f(row["highflow_probability"]),
+        )
+        for row in forecast_rows
+    ]
+
+    meta = {
+        "assets_total": len(assets),
+        "assets_mapped": len(asset_region),
+        "assets_unmapped": len(assets) - len(asset_region),
+        "unmapped_asset_names": sorted(unmapped)[:10],
+        "regions_total": len(regions),
+    }
+    generated_at = datetime.now(timezone.utc).isoformat()
+    return build_district_forecast(
+        regions, asset_region, asset_names, forecasts, generated_at, meta
+    )
+
+
+@router.get("/flood-map/district-forecast")
+def get_district_forecast(session: Session = Depends(get_session)):
+    """GeoJSON regions colored by the worst flood/high-flow outlook (7/14/30 days)."""
+    cached = territory_cache.get_district_forecast()
+    if cached is not None:
+        return cached
+    return territory_cache.set_district_forecast(load_district_forecast(session))

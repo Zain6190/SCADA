@@ -27,7 +27,8 @@ Components and weights (`services/ml-pipeline/gee/build_labels.py:27-36`, sum = 
 | sm_surface (surface soil moisture) | 0.10 |
 
 Severity bands (`build_labels.py:40-49`; mirrored in the API by
-`domain/water_classifier.py:23-25, :32-37` against DB thresholds `aquavision.water_thresholds`):
+`domain/water_classifier.py:23-25, :32-37` code defaults, and seeded into
+`aquavision.water_thresholds` which `run_risk_alerts.py:70` reads live):
 
 | WAI | Severity |
 |-----|----------|
@@ -40,7 +41,7 @@ Severity bands (`build_labels.py:40-49`; mirrored in the API by
 Alert rules derive from the same bands (`ml-pipeline/scripts/run_risk_alerts.py:11-12`):
 WAI < 25 → `WAI_CRITICAL`; WAI < 40 → `WAI_SEVERE`.
 
-SPI drought classes (`ml-pipeline/scripts/compute_spi.py:39-44`): ≤ −2.0 extreme drought,
+SPI drought classes (`ml-pipeline/scripts/compute_spi.py:37-46`): ≤ −2.0 extreme drought,
 −2.0…−1.5 severe drought, …, +1.5…+2.0 severely wet.
 
 ## 3. Live evaluation numbers (metrics.json, generated 2026-10)
@@ -60,9 +61,12 @@ n_train = 406 months, n_test = 102 months, test window 2026-03-01 → 2026-09-01
   `12-viva-qa.md`.
 * Blend caveat: `metrics.json` records `"fitted_on": "test"` — α was fitted on the test
   window; a deployment-grade evaluation would re-fit α on a held-out calibration split.
-* Severity classifier accuracy: **0.4674** over 5 classes (`classifier.accuracy`);
-  confusion shows the model rarely says Critical (0 true Criticals predicted). The
-  classifier is decision-support only; threshold rules (section 2) generate the alerts.
+* Severity classifier accuracy: **0.4674** over the **4 classes the encoder saw in
+  train** (Critical / Severe / Stressed / Moderate — `severity_encoder_xgb-v1.1`
+  `classes_`; evaluated on the 92/102 test rows whose labels train had seen,
+  `train_wai.py:256-262`). Confusion shows the model rarely says Critical
+  (0 true Criticals in the test window — support 0). The classifier is
+  decision-support only; threshold rules (section 2) generate the alerts.
 * Prediction interval: conformal quantile method (q10/q90), inflation 1.4199, empirical
   80 % coverage 0.7869 (raw 0.6557) on the test window.
 

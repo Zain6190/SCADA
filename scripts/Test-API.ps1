@@ -99,7 +99,7 @@ if ($WithMutations) {
         } else { Write-Host 'no New stress alert to acknowledge' -ForegroundColor DarkGray }
     } catch { Write-Warning "ack test failed: $($_.Exception.Message)" }
     try {
-        $sp = @{ asset_id = 1; tag = 'AO.gate_cmd_pct'; value = 50.0 }
+        $sp = @{ asset_id = 3; tag = 'AO.gate_cmd_pct'; value = 50.0 }
         Invoke-Test 'OT setpoint' 'POST' '/water/ot/hmi/setpoint' $auth $sp
     } catch { Write-Warning "setpoint test failed: $($_.Exception.Message)" }
     try {

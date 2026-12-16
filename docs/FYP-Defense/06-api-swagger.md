@@ -7,8 +7,14 @@ endpoints are prefixed `/water` (`main.py:238`).
 ## 1. Authentication
 
 Every protected endpoint requires a JWT obtained from `POST /auth/login`
-(`presentation/http/routers/auth.py:131`, request model `LoginRequest` at `:48`,
-response `LoginResponse.access_token` at `:53-54`).
+(JSON; `presentation/http/routers/auth.py:184`, shared credential check
+`_perform_login` at `:130`, request model `LoginRequest` at `:49`, response
+`LoginResponse.access_token` at `:55`).
+
+`POST /auth/token` (`auth.py:195`) is the form-urlencoded twin
+(`OAuth2PasswordRequestForm` at `:199`, same 5/min rate limit) returning the same
+`LoginResponse` — it is the `tokenUrl` declared in `infrastructure/auth/rbac.py:18`,
+which makes the Swagger UI **Authorize** form-login flow work end-to-end.
 
 ```powershell
 $login = Invoke-RestMethod -Uri http://localhost:8100/auth/login -Method Post `
@@ -25,7 +31,17 @@ curl.exe -s -X POST http://localhost:8100/auth/login `
   -d '{\"username\":\"admin\",\"password\":\"admin123\"}'
 ```
 
-Demo account: `admin` / `admin123` (role `admin`; see `08-rbac.md`).
+Form login (same credentials, feeds Swagger's OAuth2 password flow):
+
+```powershell
+$login = Invoke-RestMethod -Uri http://localhost:8100/auth/token -Method Post `
+  -ContentType 'application/x-www-form-urlencoded' -Body 'username=admin&password=admin123'
+```
+
+Demo accounts: `admin` / `admin123` (role `admin`; see `08-rbac.md`) and
+`otviewer` / `Otviewer123` (role `viewer`, NATIONAL scope, only `AQUAVISION_READ` —
+`POST` the Soft OT commands as this user to demo `403`; password needs the
+uppercase letter because `POST /auth/admin/users` enforces password policy).
 
 ## 2. Representative endpoints (all tested live)
 
@@ -111,17 +127,28 @@ Latency reference (local run, warm): health ~50 ms, overview ~1.3 s, predictions
 ## 4. Using Swagger UI
 
 1. Open **http://localhost:8100/docs**.
-2. Click **Authorize** (lock icon), enter `Bearer <token>` (or use the login request
-   first and paste the `access_token`).
+2. Click **Authorize** (lock icon); either flow works:
+   * **OAuth2 password** (`OAuth2PasswordBearer`, `tokenUrl: /auth/token`): enter
+     username `admin`, password `admin123`, **Authorize** — Swagger posts the form
+     to `POST /auth/token` and stores the JWT.
+   * **Bearer** (`HTTPBearer`): paste `Bearer <token>` (section 1) and **Authorize**.
 3. Expand any router (e.g. *ml_api*, *alert_workflow*, *ot*), **Try it out**, fill query
    parameters (`days=30`, `limit=5`), **Execute**.
 4. The response shows status, schema-validated body, and latency.
+5. Demo of the RBAC split: switch Authorize to `otviewer` / `Otviewer123`, **Try it
+   out** on `POST /water/ot/tick` → `403` (viewer lacks
+   `AQUAVISION_ACKNOWLEDGE_ALERT`); `GET /water/ot/status` still returns `200`.
 
 Mutating calls to demonstrate workflow (all reversible):
 `POST /water/stress-alerts/{id}/ack`, `POST /water/stress-alerts/{id}/resolve`,
 `POST /water/alerts/{id}/assign`, `POST /water/alerts/{id}/instructions`,
 `POST /water/ot/hmi/setpoint`, `POST /water/ot/hmi/fault` (scenario injection),
 `POST /water/sensors/ingest`.
+The four Soft OT command POSTs (`tick`, `anchor`, `hmi/setpoint`, `hmi/fault`) **and**
+the stress-alert shortcuts (`stress-alerts/{id}/ack`, `stress-alerts/{id}/resolve`)
+are permission-guarded server-side (`AQUAVISION_ACKNOWLEDGE_ALERT` — operator tier
+and above): `401` without a bearer token, `403` without the permission; GET reads
+stay open.
 
 ## 5. Error and stream conventions
 

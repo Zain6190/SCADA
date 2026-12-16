@@ -473,7 +473,7 @@ def get_episode_rollups(
         open_count = sum(1 for m in members if m.status in OPEN_STATUSES)
         peak = ep.severity
         for m in members:
-            if SEVERITY_ORDER.get(m.severity, -1) > SEVERITY_ORDER.get(peak, -1):
+            if SEVERITY_ORDER.get((m.severity or "").upper(), -1) > SEVERITY_ORDER.get((peak or "").upper(), -1):
                 peak = m.severity
         worst = max((m.downstream_population_exposed or 0 for m in members), default=0)
         started = ep.started_at if ep.started_at.tzinfo else ep.started_at.replace(tzinfo=timezone.utc)

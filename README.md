@@ -122,8 +122,8 @@ Water domain (`/water/*`):
 - `POST /water/operational/ffd/ingest` - Trigger FFD ingestion
 - `GET /water/operational/impact/{id}` - Downstream impact
 - `GET /water/ot/devices` - Soft PLC/RTU devices
-- `POST /water/ot/tick` - Advance simulated plant
-- `POST /water/ot/hmi/setpoint` - Virtual HMI (simulator only)
+- `POST /water/ot/tick` - Advance simulated plant (auth: operator tier)
+- `POST /water/ot/hmi/setpoint` - Virtual HMI (simulator only; auth: operator tier)
 
 Ops:
 - `GET /health/live`, `GET /health/ready`

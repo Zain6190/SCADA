@@ -370,6 +370,7 @@ export interface MLPrediction {
   horizon_days: number
   predicted_level_ft?: number | null
   predicted_inflow?: number | null
+  predicted_outflow?: number | null
   predicted_discharge?: number | null
   lower_bound?: number | null
   upper_bound?: number | null
@@ -381,6 +382,9 @@ export interface MLPrediction {
   model_status: string
   feature_importance: Record<string, number>
   target_field?: string
+  ci_method?: string | null
+  flood_probability?: number | null
+  highflow_probability?: number | null
 }
 
 export interface MLTrainResult {

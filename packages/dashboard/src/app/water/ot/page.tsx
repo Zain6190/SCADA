@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, Suspense } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useSearchParams, useRouter } from 'next/navigation'
 import { Radio, RefreshCw, AlertTriangle, Play } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
@@ -12,9 +12,19 @@ import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
+import { useAuth } from '@/context/AuthContext'
+import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber } from '@/lib/format'
 
 const AMBER = 'bg-warn-soft text-warn'
+
+const FAULT_REASONS = ['comms_down', 'comms_loss_hold_last_output', 'actuator_jam', 'sensor_stuck']
+
+function deviceStatus(d: any): 'OK' | 'INTERLOCK' | 'FAULT' {
+  const reasons: string[] = d.live?.interlock_reasons || []
+  if (!reasons.length) return 'OK'
+  return reasons.some((r: string) => FAULT_REASONS.includes(r)) ? 'FAULT' : 'INTERLOCK'
+}
 
 // Comfortably longer than the ~14s these endpoints take, so a cycle always
 // settles before the next one is scheduled.
@@ -30,6 +40,9 @@ export default function SoftOtPage() {
 
 function SoftOtContent() {
   const search = useSearchParams()
+  const router = useRouter()
+  const { hasPermission } = useAuth()
+  const canCommand = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const focusAsset = Number(search.get('asset') || 0)
   const [status, setStatus] = useState<any>(null)
   const [devices, setDevices] = useState<any[]>([])
@@ -112,10 +125,12 @@ function SoftOtContent() {
           accent={AMBER}
           badge={<Badge tone="amber">SIMULATION — no hardware</Badge>}
           action={
-            <Button variant="secondary" size="sm" onClick={runTick} loading={ticking}>
-              {!ticking && <Play className="h-3.5 w-3.5" />}
-              Run tick
-            </Button>
+            canCommand ? (
+              <Button variant="secondary" size="sm" onClick={runTick} loading={ticking}>
+                {!ticking && <Play className="h-3.5 w-3.5" />}
+                Run tick
+              </Button>
+            ) : undefined
           }
         />
 
@@ -167,44 +182,61 @@ function SoftOtContent() {
                           <th className="px-4 py-3 text-left">Asset</th>
                           <th className="px-4 py-3 text-left">Level</th>
                           <th className="px-4 py-3 text-left">Discharge</th>
+                          <th className="px-4 py-3 text-left">Outflow</th>
                           <th className="px-4 py-3 text-left">Gate</th>
                           <th className="px-4 py-3 text-left">Mode</th>
+                          <th className="px-4 py-3 text-left">Status</th>
                           <th className="px-4 py-3 text-left">Comms</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
-                        {devices.map((d) => (
-                          <tr key={d.id} className={`hover:bg-surface-alt ${focusAsset === d.asset_id ? 'bg-brand-soft' : ''}`}>
-                            <td className="px-4 py-3">
-                              <Link href={`/water/ot/${d.id}`} className="font-mono text-brand hover:underline">
-                                {d.device_code}
-                              </Link>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge tone={d.kind === 'PLC' ? 'violet' : 'emerald'}>{d.kind}</Badge>
-                            </td>
-                            <td className="px-4 py-3 text-ink">{d.asset_name}</td>
-                            <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                              {d.live?.ai?.level_ft != null ? `${fmtNumber(d.live.ai.level_ft)} ft` : '—'}
-                            </td>
-                            <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                              {d.live?.ai?.discharge_cusecs != null ? fmtNumber(d.live.ai.discharge_cusecs) : '—'}
-                            </td>
-                            <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                              {d.kind === 'PLC' && d.live?.gate_pos_pct != null
-                                ? `${fmtNumber(d.live.gate_pos_pct)}%`
-                                : '—'}
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge tone={d.mode === 'SCENARIO' || d.live?.mode === 'SCENARIO' ? 'amber' : 'sky'}>
-                                {d.mode || d.live?.mode || 'TRACK'}
-                              </Badge>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge tone={d.comms_ok ? 'emerald' : 'red'}>{d.comms_ok ? 'OK' : 'DOWN'}</Badge>
-                            </td>
-                          </tr>
-                        ))}
+                        {devices.map((d) => {
+                          const status = deviceStatus(d)
+                          return (
+                            <tr
+                              key={d.id}
+                              onClick={() => router.push(`/water/ot/${d.id}`)}
+                              className={`cursor-pointer hover:bg-surface-alt ${focusAsset === d.asset_id ? 'bg-brand-soft' : ''}`}
+                            >
+                              <td className="px-4 py-3">
+                                <span className="font-mono text-brand">{d.device_code}</span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge tone={d.kind === 'PLC' ? 'violet' : 'emerald'}>{d.kind}</Badge>
+                              </td>
+                              <td className="px-4 py-3 text-ink">{d.asset_name}</td>
+                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
+                                {d.live?.ai?.level_ft != null ? `${fmtNumber(d.live.ai.level_ft)} ft` : '—'}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
+                                {d.live?.ai?.discharge_cusecs != null ? fmtNumber(d.live.ai.discharge_cusecs) : '—'}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
+                                {d.live?.ai?.outflow_cusecs != null
+                                  ? `${fmtNumber(d.live.ai.outflow_cusecs)} cusecs`
+                                  : '—'}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
+                                {d.kind === 'PLC' && d.live?.gate_pos_pct != null
+                                  ? `${fmtNumber(d.live.gate_pos_pct)}%`
+                                  : '—'}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge tone={d.mode === 'SCENARIO' || d.live?.mode === 'SCENARIO' ? 'amber' : 'sky'}>
+                                  {d.mode || d.live?.mode || 'TRACK'}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge tone={status === 'OK' ? 'emerald' : status === 'INTERLOCK' ? 'amber' : 'red'}>
+                                  {status}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge tone={d.comms_ok ? 'emerald' : 'red'}>{d.comms_ok ? 'OK' : 'DOWN'}</Badge>
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>

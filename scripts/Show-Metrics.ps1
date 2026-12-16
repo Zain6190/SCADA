@@ -51,7 +51,7 @@ Write-Host ("Regressor skill : {0}  {1}" -f $skillReg, (Verdict $skillReg))
 Write-Host ("Blend alpha     : {0}  ->  R2 {1}   MAE {2}   RMSE {3}" -f $wai.blend.alpha, $wai.blend.r2, $wai.blend.mae, $wai.blend.rmse)
 $skillBlend = Skill $wai.blend.mae $wai.persistence_baseline.mae
 Write-Host ("Blend skill     : {0}  {1}" -f $skillBlend, (Verdict $skillBlend))
-Write-Host ("Classifier acc  : {0}   (5 severity classes)" -f $wai.classifier.accuracy)
+Write-Host ("Classifier acc  : {0}   (4 severity classes, labels known to train)" -f $wai.classifier.accuracy)
 Write-Host ("CI coverage 80% : {0}   inflation {1}" -f $wai.interval.ci_coverage_80, $wai.interval.ci_inflation)
 Write-Host ("Test window     : {0} .. {1}" -f $wai.test_month_range[0], $wai.test_month_range[1])
 if ($WaiOnly) { exit 0 }

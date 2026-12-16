@@ -651,14 +651,14 @@ class AquaVisionPredictionModel:
         serving gate the regression lead times use (P4).
         """
         try:
-            from pathlib import Path
-            from ml.models.flood_classifier import MODEL_DIR, FloodClassifier
+            from ml.models.flood_classifier import FloodClassifier, classifier_model_path
             from sqlalchemy import text as sql_text
 
             status = self.session.execute(
                 sql_text("""
                     SELECT status FROM aquavision.model_versions
                     WHERE model_type = 'flood_classifier' AND asset_id = :aid
+                    AND version LIKE '%-h7'
                     ORDER BY created_at DESC LIMIT 1
                 """),
                 {"aid": asset_id},
@@ -666,7 +666,7 @@ class AquaVisionPredictionModel:
             if status == "REJECTED":
                 return None
 
-            model_path = MODEL_DIR / f"flood_classifier_asset_{asset_id}.pkl"
+            model_path = classifier_model_path(asset_id, 7)
             if not model_path.exists():
                 return None
 
@@ -679,8 +679,17 @@ class AquaVisionPredictionModel:
                     SELECT observed_at,
                            COALESCE(inflow_cusecs, discharge_cusecs) AS inflow_cusecs,
                            outflow_cusecs, water_level_ft, discharge_cusecs
-                    FROM aquavision.water_observations
-                    WHERE asset_id = :aid
+                    FROM (
+                        SELECT *,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY observed_at::date
+                                   ORDER BY COALESCE(source_priority, 99), observed_at DESC
+                               ) AS rn
+                        FROM aquavision.water_observations
+                        WHERE asset_id = :aid
+                        AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
+                    ) ranked
+                    WHERE rn = 1
                     ORDER BY observed_at DESC
                     LIMIT 60
                 """),

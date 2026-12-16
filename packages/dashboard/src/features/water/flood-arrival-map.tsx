@@ -18,7 +18,7 @@ import '@/app/water/flood-map/flood-map.css'
 import { LIGHT_GRAY_TILES, LIGHT_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
 
 import { RIVER_GEOMETRY, SEGMENT_RIVER } from './rivers'
-import type { AssetReading, FloodTerritoryFeature, ArrivalSegment, AlertMarker } from './use-flood-map-state'
+import type { AssetReading, FloodTerritoryFeature, ArrivalSegment, AlertMarker, DistrictForecastFeature } from './use-flood-map-state'
 
 function token(name: string, fallback: string): string {
   if (typeof document === 'undefined') return fallback
@@ -118,6 +118,8 @@ interface FloodArrivalMapProps {
   showRainfall?: boolean
   showTerritories?: boolean
   territories?: FloodTerritoryFeature[]
+  showForecast?: boolean
+  districtForecasts?: DistrictForecastFeature[]
   selectedDistrict?: string | null
   onDistrictClick?: (district: string | null) => void
   arrivalNow?: number
@@ -298,6 +300,8 @@ export function FloodArrivalMap({
   showRainfall = false,
   showTerritories = true,
   territories = [],
+  showForecast = false,
+  districtForecasts = [],
   selectedDistrict = null,
   onDistrictClick,
   arrivalNow = Date.now(),
@@ -359,7 +363,7 @@ export function FloodArrivalMap({
             <div className="rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-right shadow-lg backdrop-blur">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-warn">Soft OT scenario</p>
               <p className="m-0 text-[10px] text-ink-muted">
-                {scenarioDistricts} of {otTerritories.length} districts · rest official
+                {scenarioDistricts} of {otTerritories.length} districts repainted · rest official
               </p>
             </div>
           ) : (
@@ -481,6 +485,59 @@ export function FloodArrivalMap({
         {showTerritories && selectedDistrict && (
           <FocusDistrict district={selectedDistrict} territories={territories} />
         )}
+
+        {showForecast && districtForecasts.map((feature) => {
+          const rings = ringsForGeometry(feature.geometry)
+          const props = feature.properties
+          if (!rings.length || !props) return null
+          const severity = (props.max_flood_severity || 'NONE').toUpperCase()
+          const style = TERRITORY_STYLE[severity] || TERRITORY_STYLE.MODERATE
+          return rings.map((ring, ringIndex) => (
+            <Polygon
+              key={`forecast-${props.region_id}-${ringIndex}`}
+              positions={ring}
+              pathOptions={{
+                color: props.alert ? token('--sev-warning', '#f97316') : token('--brand', '#7dd3fc'),
+                weight: 1.5,
+                dashArray: '4 4',
+                fillColor: style.fill,
+                fillOpacity: style.opacity,
+              }}
+            >
+              <Tooltip direction="top">
+                <div className="p-1">
+                  <p className="text-sm font-semibold text-ink m-0">{props.name} forecast</p>
+                  <p className="text-xs text-ink-muted m-0">
+                    {severity}
+                    {props.max_flood_probability != null && ` · ${Math.round(props.max_flood_probability * 100)}%`}
+                    {' · worst across 7/14/30 days'}
+                  </p>
+                  <p className="text-xs text-ink-muted m-0">
+                    {props.asset_count} asset{props.asset_count === 1 ? '' : 's'} reporting
+                  </p>
+                </div>
+              </Tooltip>
+              <Popup>
+                <div className="space-y-1 min-w-[220px]">
+                  <p className="text-xs font-bold m-0">{props.name}</p>
+                  <p className="text-[10px] text-ink-subtle m-0">
+                    {props.province ? `${props.province} · ` : ''}{props.region_type} · {props.asset_count} asset{props.asset_count === 1 ? '' : 's'}
+                  </p>
+                  {props.horizons.map((h) => (
+                    <p key={h.horizon_days} className="text-[10px] m-0">
+                      {h.horizon_days}d · flood{' '}
+                      {h.flood_probability != null ? `${Math.round(h.flood_probability * 100)}%` : '—'}
+                      {' '}({h.flood_severity ?? '—'}) · highflow{' '}
+                      {h.highflow_probability != null ? `${Math.round(h.highflow_probability * 100)}%` : '—'}
+                      {h.flood_asset_name ? ` · worst: ${h.flood_asset_name}` : ''}
+                    </p>
+                  ))}
+                  <p className="text-[10px] text-ink-subtle m-0">Stored model forecasts · ML outlook</p>
+                </div>
+              </Popup>
+            </Polygon>
+          ))
+        })}
 
         {showRivers && RIVER_GEOMETRY.map((river) => (
           <Polyline

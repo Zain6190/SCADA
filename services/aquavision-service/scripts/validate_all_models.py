@@ -317,18 +317,25 @@ def load_classifier_frame(asset_id: int) -> "pd.DataFrame":
     engine = get_db()
     with engine.connect() as conn:
         rows = conn.execute(sql_text("""
-            SELECT observed_at,
-                   COALESCE(inflow_cusecs, discharge_cusecs) as inflow_cusecs,
-                   outflow_cusecs,
-                   water_level_ft, discharge_cusecs
-            FROM aquavision.water_observations
-            WHERE asset_id = :asset_id
-            AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
-            ORDER BY observed_at
+            SELECT wo.observed_at,
+                   COALESCE(wo.inflow_cusecs, wo.discharge_cusecs) as inflow_cusecs,
+                   wo.outflow_cusecs,
+                   wo.water_level_ft, wo.discharge_cusecs,
+                   (SELECT f.flood_status
+                      FROM aquavision.water_ffd_observations f
+                     WHERE f.asset_id = wo.asset_id
+                       AND f.observed_at = wo.observed_at::date
+                     ORDER BY f.id DESC LIMIT 1) AS flood_status
+            FROM aquavision.water_observations wo
+            WHERE wo.asset_id = :asset_id
+            AND (wo.inflow_cusecs IS NOT NULL OR wo.discharge_cusecs IS NOT NULL)
+            ORDER BY wo.observed_at
         """), {"asset_id": asset_id}).mappings().all()
 
     df = pd.DataFrame(rows)
     for col in df.columns:
+        if col == "flood_status":
+            continue
         if df[col].dtype == object:
             try:
                 df[col] = df[col].apply(lambda x: float(x) if isinstance(x, (Decimal, int)) else x)
@@ -583,40 +590,47 @@ def main():
     classifier_assets = get_classifier_assets()
     logger.info(f"Found {len(classifier_assets)} assets with flood classifiers")
 
+    from ml.models.flood_classifier import classifier_model_path
+
     for asset in classifier_assets:
         aid = asset["id"]
         name = asset["name"]
-        logger.info(f"Validating flood classifier for {name} ...")
 
-        try:
-            df = load_classifier_frame(aid)
-            metrics = walk_forward_classifier(aid, df)
-        except Exception as e:
-            logger.warning(f"  SKIPPED: validation error: {e}")
-            metrics = {"error": f"validation_error: {e}"}
+        for horizon in (7, 14, 30):
+            if not classifier_model_path(aid, horizon).exists():
+                continue
 
-        if "error" in metrics:
-            logger.warning(f"  SKIPPED: {metrics['error']}")
+            logger.info(f"Validating flood classifier for {name} h{horizon} ...")
+
+            try:
+                df = load_classifier_frame(aid)
+                metrics = walk_forward_classifier(aid, df, horizon)
+            except Exception as e:
+                logger.warning(f"  SKIPPED: validation error: {e}")
+                metrics = {"error": f"validation_error: {e}"}
+
+            if "error" in metrics:
+                logger.warning(f"  SKIPPED: {metrics['error']}")
+                all_results.append({
+                    "asset_id": aid, "asset_name": name,
+                    "horizon": horizon, "status": "SKIPPED",
+                    "reason": metrics["error"],
+                })
+                continue
+
+            store_validation_report(
+                aid, "flood_classifier", f"xgb-flood-v1.2-h{horizon}", horizon, metrics
+            )
+            logger.info(
+                f"  AUC={metrics['auc']:.4f}, Brier={metrics['brier']:.4f} "
+                f"(baseline {metrics['baseline_brier']:.4f}), F1={metrics['f1']:.4f}, "
+                f"Score={metrics['score']}, Recommendation={metrics['recommendation']}"
+            )
             all_results.append({
                 "asset_id": aid, "asset_name": name,
-                "horizon": 7, "status": "SKIPPED",
-                "reason": metrics["error"],
+                "horizon": horizon, "status": "VALIDATED",
+                **metrics,
             })
-            continue
-
-        store_validation_report(
-            aid, "flood_classifier", CLASSIFIER_VERSION, 7, metrics
-        )
-        logger.info(
-            f"  AUC={metrics['auc']:.4f}, Brier={metrics['brier']:.4f} "
-            f"(baseline {metrics['baseline_brier']:.4f}), F1={metrics['f1']:.4f}, "
-            f"Score={metrics['score']}, Recommendation={metrics['recommendation']}"
-        )
-        all_results.append({
-            "asset_id": aid, "asset_name": name,
-            "horizon": 7, "status": "VALIDATED",
-            **metrics,
-        })
 
     # Summary
     validated = sum(1 for r in all_results if r.get("status") == "VALIDATED")

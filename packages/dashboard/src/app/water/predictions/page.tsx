@@ -3,7 +3,7 @@
 'use client'
 
 import { useState, useEffect, Suspense } from 'react'
-import { Cpu, RefreshCw, AlertTriangle, FlaskConical, TrendingUp, Activity, Zap } from 'lucide-react'
+import { Cpu, RefreshCw, AlertTriangle, FlaskConical, TrendingUp, Activity, Zap, Waves } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
@@ -12,7 +12,7 @@ import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import { ReliabilityBadge } from '@/features/water/reliability-badge'
 import type { MLPrediction, V2AssetReliability } from '@/features/water/types'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import { fmtDateTime } from '@/lib/format'
 import V2PredictionsTab from './v2-tab'
 
@@ -233,6 +233,8 @@ function FloodPredictionsTab() {
         </button>
       </div>
 
+      <FloodOutlookCard />
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {ASSET_IDS.map((id) => (
           <PredictionCard
@@ -247,6 +249,99 @@ function FloodPredictionsTab() {
         ))}
       </div>
     </>
+  )
+}
+
+function FloodOutlookCard() {
+  const results = useQueries({
+    queries: ASSET_IDS.map((id) => ({
+      queryKey: ['ml-predictions', id],
+      queryFn: () => waterApi.getMLPredictions(id, '7'),
+      staleTime: 5 * 60_000,
+    })),
+  })
+
+  const rows = ASSET_IDS.map((id, i) => {
+    const pred = results[i].data?.[0]
+    if (!pred) return null
+    return {
+      id,
+      name: pred.asset_name,
+      flood: pred.flood_probability,
+      highflow: pred.highflow_probability,
+      risk: pred.risk_level,
+    }
+  })
+    .filter((r): r is NonNullable<typeof r> => r !== null)
+    .sort((a, b) => (b.highflow ?? -1) - (a.highflow ?? -1))
+
+  const loading = results.some((r) => r.isPending)
+  const allErrored = results.length > 0 && results.every((r) => r.isError)
+
+  if (rows.length === 0) {
+    if (loading) return <Spinner label="Loading flood outlook" />
+    if (allErrored) return <ErrorState title="Flood outlook unavailable" message="Predictions could not be loaded." />
+    return null
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        title="Flood Outlook"
+        subtitle="7-day classifier probability and high-flow readiness — alert gate at 60%"
+        icon={<Waves className="h-5 w-5" />}
+        accent="bg-crit-soft text-crit"
+      />
+      <CardBody>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-[10px] uppercase text-ink-subtle">
+                <th className="pb-2 pr-4 font-semibold">Asset</th>
+                <th className="pb-2 pr-4 font-semibold">Flood Probability</th>
+                <th className="pb-2 pr-4 font-semibold">High-Flow Readiness</th>
+                <th className="pb-2 font-semibold">Forecast Risk</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className="border-t border-line">
+                  <td className="py-2 pr-4 font-medium text-ink">{row.name}</td>
+                  <td className="py-2 pr-4 font-mono text-ink-muted">
+                    {row.flood != null ? `${(row.flood * 100).toFixed(0)}%` : '—'}
+                  </td>
+                  <td className="py-2 pr-4">
+                    {row.highflow != null ? (
+                      <span
+                        className={`font-mono font-semibold ${
+                          row.highflow >= 0.6 ? 'text-crit' : 'text-ink-muted'
+                        }`}
+                      >
+                        {(row.highflow * 100).toFixed(0)}%
+                        {row.highflow >= 0.6 && (
+                          <AlertTriangle className="ml-1 inline h-3 w-3 text-crit" />
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-ink-subtle">—</span>
+                    )}
+                  </td>
+                  <td className="py-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        RISK_COLORS[row.risk] ?? 'bg-surface-sunken text-ink-muted'
+                      }`}
+                    >
+                      {row.risk}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CardBody>
+    </Card>
   )
 }
 
@@ -274,7 +369,7 @@ function PredictionCard({
   const pred = data?.[0]
   const assetMeta = metadata?.assets?.[String(assetId)]
   const targetField = pred?.target_field ?? 'level'
-  const dotColor = targetField === 'level'
+  const dotColor = (targetField === 'level' || (pred?.risk_score ?? 0) > 0)
     ? (RISK_DOT[pred?.risk_level] ?? 'bg-surface-sunken')
     : 'bg-ok'
 
@@ -328,15 +423,20 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
   const targetField = pred.target_field ?? 'level'
   const predictedValue = targetField === 'inflow'
     ? pred.predicted_inflow
+    : targetField === 'outflow'
+    ? pred.predicted_outflow
     : targetField === 'discharge'
     ? pred.predicted_discharge
     : pred.predicted_level_ft
   const valueLabel = targetField === 'inflow'
     ? 'Predicted Inflow (cusecs)'
+    : targetField === 'outflow'
+    ? 'Predicted Outflow (cusecs)'
     : targetField === 'discharge'
     ? 'Predicted Discharge (cusecs)'
     : 'Predicted Level (ft)'
   const unit = targetField === 'level' ? 'ft' : 'cusecs'
+  const hasRisk = targetField === 'level' || pred.risk_score > 0
 
   return (
     <div className="space-y-3 text-xs">
@@ -355,7 +455,27 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
             {pred.upper_bound != null ? pred.upper_bound.toLocaleString() : '—'}
           </div>
         </div>
-        {targetField === 'level' ? (
+        <div>
+          <div className="text-ink-subtle">Flood Probability ({pred.horizon_days}d)</div>
+          <div className="text-lg font-bold text-ink">
+            {pred.flood_probability != null ? `${(pred.flood_probability * 100).toFixed(0)}%` : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="text-ink-subtle">High-Flow Readiness ({pred.horizon_days}d)</div>
+          <div
+            className={`text-lg font-bold ${
+              pred.highflow_probability != null && pred.highflow_probability >= 0.6
+                ? 'text-crit'
+                : 'text-ink'
+            }`}
+          >
+            {pred.highflow_probability != null
+              ? `${(pred.highflow_probability * 100).toFixed(0)}%`
+              : '—'}
+          </div>
+        </div>
+        {hasRisk ? (
           <>
             <div>
               <div className="text-ink-subtle">Risk Score</div>
@@ -392,13 +512,13 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
       </div>
 
       <div className="flex gap-2">
-        {targetField === 'level' && pred.exceeds_warning && (
+        {pred.exceeds_warning && (
           <Badge tone="amber">
             <AlertTriangle className="mr-1 inline h-3 w-3" />
             Exceeds Warning
           </Badge>
         )}
-        {targetField === 'level' && pred.exceeds_danger && (
+        {pred.exceeds_danger && (
           <Badge tone="red">
             <AlertTriangle className="mr-1 inline h-3 w-3" />
             Exceeds Danger
@@ -407,7 +527,11 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
         {targetField !== 'level' && (
           <Badge tone="emerald">
             <Activity className="mr-1 inline h-3 w-3" />
-            {targetField === 'inflow' ? 'Inflow Forecast' : 'Discharge Forecast'}
+            {targetField === 'inflow'
+              ? 'Inflow Forecast'
+              : targetField === 'outflow'
+              ? 'Outflow Forecast'
+              : 'Discharge Forecast'}
           </Badge>
         )}
       </div>

@@ -1,3 +1,4 @@
+
 # ml/models/flood_predictor.py
 # XGBoost-based flood prediction model.
 # Predicts reservoir level / discharge 7/14/30 days ahead.
@@ -129,7 +130,7 @@ class FloodPredictor:
 
         # Log-transform targets to reduce MAPE explosion near zero
         y_min = float(np.min(y))
-        use_log_transform = y_min >= 0 and np.std(y) > 0
+        use_log_transform = bool(y_min >= 0 and np.std(y) > 0)
         if use_log_transform:
             y_train_raw = y.copy()
             y = np.log1p(y)
@@ -220,7 +221,7 @@ class FloodPredictor:
         residual_p90 = float(np.percentile(np.abs(residuals_orig), 90))
         residual_p50 = float(np.percentile(np.abs(residuals_orig), 50))
 
-        importance = dict(zip(feature_names, model.feature_importances_))
+        importance = dict(zip(feature_names, (float(v) for v in model.feature_importances_)))
         top_features = dict(sorted(importance.items(), key=lambda x: x[1], reverse=True)[:10])
 
         # Save model
@@ -272,10 +273,10 @@ class FloodPredictor:
             "test_samples": len(X_test),
             "real_samples": int(np.sum(w_train == 1.0)) if w_train is not None else len(X_train),
             "synthetic_samples": int(np.sum(w_train < 1.0)) if w_train is not None else 0,
-            "mae": round(mae, 2),
-            "rmse": round(rmse, 2),
-            "r2": round(r2, 4),
-            "mape": round(mape, 2),
+            "mae": round(float(mae), 2),
+            "rmse": round(float(rmse), 2),
+            "r2": round(float(r2), 4),
+            "mape": round(float(mape), 2),
             "residual_std": round(residual_std, 2),
             "residual_p90": round(residual_p90, 2),
             "residual_p50": round(residual_p50, 2),
@@ -747,7 +748,7 @@ class HighFlowPredictor:
         residual_p90 = float(np.percentile(np.abs(residuals), 90))
         residual_p50 = float(np.percentile(np.abs(residuals), 50))
 
-        importance = dict(zip(feature_names, model.feature_importances_))
+        importance = dict(zip(feature_names, (float(v) for v in model.feature_importances_)))
         top_features = dict(sorted(importance.items(), key=lambda x: x[1], reverse=True)[:10])
 
         # Save
@@ -767,10 +768,10 @@ class HighFlowPredictor:
             "high_flow_samples": len(X_hf),
             "train_samples": len(X_train),
             "test_samples": len(X_test),
-            "mae": round(mae, 2),
-            "rmse": round(rmse, 2),
-            "r2": round(r2, 4),
-            "mape": round(mape, 2),
+            "mae": round(float(mae), 2),
+            "rmse": round(float(rmse), 2),
+            "r2": round(float(r2), 4),
+            "mape": round(float(mape), 2),
             "residual_std": round(residual_std, 2),
             "residual_p90": round(residual_p90, 2),
             "residual_p50": round(residual_p50, 2),
@@ -930,3 +931,57 @@ class HighFlowPredictor:
                 data.get("residual_p90_original", data.get("residual_std", 0)),
             )
         return None
+
+
+def get_highflow_flow_threshold(
+    asset_id: int,
+    horizon: int,
+) -> Optional[tuple[float, str]]:
+    """Stored high-flow gate from the HighFlowPredictor artifact.
+
+    Returns (flow_threshold, target_field): the train-time 75th-percentile
+    gate in the model's target units, plus the target it was trained on so
+    callers can verify unit consistency before comparing bands. None when
+    the artifact or its threshold is missing (e.g. horizon 3 has no
+    high-flow model).
+    """
+    path = os.path.join(MODEL_DIR, f"{asset_id}_{horizon}_hf.joblib")
+    if not os.path.exists(path):
+        return None
+    try:
+        data = joblib.load(path)
+    except Exception as e:
+        logger.warning(f"Could not read high-flow artifact {path}: {e}")
+        return None
+    metrics = data.get("metrics") or {}
+    threshold = metrics.get("flow_threshold")
+    if threshold is None:
+        return None
+    return float(threshold), str(metrics.get("target_field", "discharge"))
+
+
+def band_highflow_probability(
+    lower,
+    upper,
+    threshold: float,
+) -> Optional[float]:
+    """Share of the forecast band lying above the high-flow threshold.
+
+    0.0 = the whole band sits below the gate, 1.0 = the whole band sits
+    above it, a fraction in between when the band straddles it — a bounded,
+    explainable stand-in for P(flow > threshold) from a regressor that has
+    no predict_proba.
+    """
+    if lower is None or upper is None:
+        return None
+    lo = float(lower)
+    hi = float(upper)
+    thr = float(threshold)
+    if hi <= thr:
+        return 0.0
+    if lo >= thr:
+        return 1.0
+    span = hi - lo
+    if span <= 0:
+        return 0.0
+    return float((hi - thr) / span)

@@ -181,30 +181,39 @@ def train_highflow_predictor(asset_id: int, asset_name: str, horizons=[7, 14, 30
     return results
 
 
-def train_flood_classifier(asset_id: int, asset_name: str):
-    """Train FloodClassifier for an asset."""
+def train_flood_classifier(asset_id: int, asset_name: str, horizons=(7, 14, 30)):
+    """Train FloodClassifier for an asset across all served horizons."""
     from sqlalchemy.orm import Session
     from infrastructure.db.engine import SessionLocal
-    from ml.models.flood_classifier import FloodClassifier
+    from ml.models.flood_classifier import FloodClassifier, classifier_model_path
 
     with SessionLocal() as session:
         rows = session.execute(text("""
-            SELECT observed_at,
-                   COALESCE(inflow_cusecs, discharge_cusecs) as inflow_cusecs,
-                   outflow_cusecs, water_level_ft, discharge_cusecs
-            FROM aquavision.water_observations
-            WHERE asset_id = :asset_id
-            AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
-            ORDER BY observed_at
+            SELECT wo.observed_at,
+                   COALESCE(wo.inflow_cusecs, wo.discharge_cusecs) as inflow_cusecs,
+                   wo.outflow_cusecs, wo.water_level_ft, wo.discharge_cusecs,
+                   (SELECT f.flood_status
+                      FROM aquavision.water_ffd_observations f
+                     WHERE f.asset_id = wo.asset_id
+                       AND f.observed_at = wo.observed_at::date
+                     ORDER BY f.id DESC LIMIT 1) AS flood_status
+            FROM aquavision.water_observations wo
+            WHERE wo.asset_id = :asset_id
+            AND (wo.inflow_cusecs IS NOT NULL OR wo.discharge_cusecs IS NOT NULL)
+            ORDER BY wo.observed_at
         """), {"asset_id": asset_id}).mappings().all()
 
         if len(rows) < 200:
-            return {"asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
-                    "horizon": 7, "status": "SKIPPED", "reason": "insufficient_data"}
+            return [{
+                "asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
+                "horizon": horizon, "status": "SKIPPED", "reason": "insufficient_data",
+            } for horizon in horizons]
 
         df = pd.DataFrame(rows)
         from decimal import Decimal
         for col in df.columns:
+            if col == "flood_status":
+                continue
             if df[col].dtype == object:
                 try:
                     df[col] = df[col].apply(lambda x: float(x) if isinstance(x, (Decimal, int)) else x)
@@ -212,18 +221,21 @@ def train_flood_classifier(asset_id: int, asset_name: str):
                 except Exception:
                     pass
 
-        clf = FloodClassifier(asset_id, asset_name)
-        metrics = clf.train(df, horizon=7)
+        results = []
+        for horizon in horizons:
+            clf = FloodClassifier(asset_id, asset_name)
+            metrics = clf.train(df, horizon=horizon)
 
-        if "error" not in metrics:
-            clf.save()
-            logger.info(f"Classifier {asset_name}: accuracy={metrics.get('accuracy', 0):.3f}, f1={metrics.get('f1', 0):.3f}")
-            return {"asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
-                    "horizon": 7, "model_file": f"flood_classifier_asset_{asset_id}.pkl",
-                    "status": "SUCCESS", **metrics}
-        else:
-            return {"asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
-                    "horizon": 7, "status": "FAILED", **metrics}
+            if "error" not in metrics:
+                clf.save()
+                logger.info(f"Classifier {asset_name} h{horizon}: accuracy={metrics.get('accuracy', 0):.3f}, f1={metrics.get('f1', 0):.3f}")
+                results.append({"asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
+                                "horizon": horizon, "model_file": classifier_model_path(asset_id, horizon).name,
+                                "status": "SUCCESS", **metrics})
+            else:
+                results.append({"asset": asset_name, "asset_id": asset_id, "model_type": "flood_classifier",
+                                "horizon": horizon, "status": "FAILED", **metrics})
+        return results
 
 
 def generate_model_metadata(all_results: list) -> dict:
@@ -339,9 +351,9 @@ def main():
         hf_results = train_highflow_predictor(aid, name)
         all_results.extend(hf_results)
 
-        # FloodClassifier (7d)
-        clf_result = train_flood_classifier(aid, name)
-        all_results.append(clf_result)
+        # FloodClassifier (7d, 14d, 30d)
+        clf_results = train_flood_classifier(aid, name)
+        all_results.extend(clf_results)
 
     # Generate metadata
     metadata = generate_model_metadata(all_results)

@@ -96,7 +96,9 @@ class FloodFeatureBuilder:
             end_date: Training data end
             forecast_horizon: Days ahead to predict (7, 14, or 30)
             real_only: If True, only use REAL observations (no synthetic)
-            target_field: "auto" (inflow preferred), "level", "inflow", "outflow", "discharge"
+            target_field: "auto" resolves via ml.targets.resolve_target_field (canonical
+                per-asset map — never label rows with an ad-hoc heuristic),
+                or "level", "inflow", "outflow", "discharge"
             source_priority: If True, use best value per date (IRSA > FFD > Kaggle)
             return_dates: If True, also return (prediction_date, target_date) per row
 
@@ -107,6 +109,11 @@ class FloodFeatureBuilder:
             weights: Sample weights (1.0 for REAL, 0.2 for SYNTHETIC)
             dates: Optional list of (prediction_date, target_date) when return_dates=True
         """
+        if target_field == "auto":
+            from ml.targets import resolve_target_field
+
+            target_field = resolve_target_field(self.session, asset_id)
+
         # Get all observations for this asset
         observations = self._get_observations(
             asset_id, start_date, end_date, 

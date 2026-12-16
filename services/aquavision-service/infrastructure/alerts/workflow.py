@@ -809,7 +809,7 @@ def scan_slas(session: Session) -> Dict[str, int]:
     aged = session.execute(
         select(WaterOperationalAlert).where(
             WaterOperationalAlert.status == "NEW",
-            WaterOperationalAlert.severity.in_(INFO_SEVERITIES),
+            func.upper(WaterOperationalAlert.severity).in_(INFO_SEVERITIES),
             WaterOperationalAlert.created_at < now - INFO_AUTO_CLOSE_AFTER,
         )
     ).scalars().all()

@@ -20,18 +20,28 @@ HTTP surface: `presentation/http/routers/ot.py` (mounted with `/water` prefix,
 
 | Endpoint | Line | Behaviour |
 |----------|------|-----------|
-| `GET /water/ot/devices`, `/tags`, `/commands` | `ot.py:68, :134, :156` | inventory of the twin |
-| `GET /water/ot/status` | `ot.py:252` | mode, interlocks, coverage (live test in `Test-API.ps1`) |
-| `GET /water/ot/process-view` | `ot.py:236-243` | official day vs OT reading, mode, interlocks, divergence per asset — banner: *"Software twin. Commands do not leave this process."* |
-| `POST /water/ot/tick` | `ot.py:177-179` | advance the scan (`run_ot_tick(evaluate_thresholds=True)`) |
-| `POST /water/ot/anchor` | `ot.py:182-193` | reload plant from latest official IRSA/FFD rows; response asserts `writes_observations: false` |
-| `POST /water/ot/hmi/setpoint` | `ot.py:196-220` | virtual HMI setpoint — *"Soft PLC AO only. Never writes water_observations"*; asserts official observation ids unchanged; banner *"SIMULATION — does not control real infrastructure"* |
-| `POST /water/ot/hmi/fault` | `ot.py:223-233` | inject a fault scenario (below) |
+| `GET /water/ot/devices`, `/tags`, `/commands` | `ot.py:71, :137, :159` | inventory of the twin |
+| `GET /water/ot/status` | `ot.py:255` | mode, interlocks, coverage (live test in `Test-API.ps1`) |
+| `GET /water/ot/process-view` | `ot.py:239-246` | official day vs OT reading, mode, interlocks, divergence per asset — banner: *"Software twin. Commands do not leave this process."* |
+| `POST /water/ot/tick` | `ot.py:180-182` | advance the scan (`run_ot_tick(evaluate_thresholds=True)`) |
+| `POST /water/ot/anchor` | `ot.py:185-196` | reload plant from latest official IRSA/FFD rows; response asserts `writes_observations: false` |
+| `POST /water/ot/hmi/setpoint` | `ot.py:199-223` | virtual HMI setpoint — *"Soft PLC AO only. Never writes water_observations"*; asserts official observation ids unchanged; banner *"SIMULATION — does not control real infrastructure"* |
+| `POST /water/ot/hmi/fault` | `ot.py:226-236` | inject a fault scenario (below) |
+
+RBAC: the four POST commands are guarded by
+`require_permissions("AQUAVISION_ACKNOWLEDGE_ALERT")` — declared once as
+`OT_COMMAND_GUARD` (`ot.py:36`) — so no token → `401`, viewer/analyst (and any
+role without the permission) → `403`. Operator tier and above (admin,
+water_supervisor, field_officer) → `200`. All GET reads stay open; the guard
+also fail-closes on a missing geographic scope. Tests:
+`tests/unit/test_ot_hmi_rbac.py` (8 cases).
 
 Safety invariant: commands are confined to the twin's own tables —
-`water_ot_tag_values` (239,802 rows), `water_ot_divergences` (2,464),
-`water_ot_process_days` (382), `water_ot_commands` (44), `water_ot_devices` (11) — and
-every response repeats the SIMULATION banner (`ot.py:219, :232`).
+`water_ot_tag_values` (272,646 rows), `water_ot_divergences` (3,426),
+`water_ot_process_days` (491), `water_ot_commands` (64), `water_ot_devices` (11) —
+the tag/command/divergence tables grow with each scan tick and `process_days` gains a
+day from the daily 01:45 collection job — and
+every response repeats the SIMULATION banner (`ot.py:222, :235`).
 
 ## 2. Scenario modes and fault injection
 
@@ -50,7 +60,7 @@ def flood_discharge(mode, official_discharge, scenario_discharge):
   (`flood_map.py:135-136`, `:182-183` tags the alert `ot_source: SOFT_OT_SCENARIO`).
 
 **Fault scenarios** injectable through `POST /water/ot/hmi/fault`
-(`ot.py:225`): `comms_down`, `sensor_stuck`, `actuator_jam`, `inflow_surge`, `clear`.
+(`ot.py:228`): `comms_down`, `sensor_stuck`, `actuator_jam`, `inflow_surge`, `clear`.
 Each fault is exercised against interlock logic; observed divergence from the official
 series accumulates in `water_ot_divergences` and appears in the weekly report section
 (`reports.py:35` — mode, official date, interlocks, scenario divergence).
@@ -59,9 +69,12 @@ series accumulates in `water_ot_divergences` and appears in the weekly report se
 day's outflow, the twin produces a human-readable note, e.g. *"Soft OT scenario release
 is {gap} cusecs below the IRSA day {date}"* (`ot_runtime/series.py:143-149`).
 
-UI: `/water/ot` — process view + fault buttons (front-end hook `runScenarioFault`,
-`packages/dashboard/src/features/water/...`), plus a live banner showing
-`scenario_assets` count vs official tracking.
+UI: `/water/ot` shows the process view and links into the Virtual HMI device page
+(`/water/ot/[id]`, setpoint/fault buttons via `waterApi.otSetpoint`/`otFault`,
+`features/water/api.ts:497, :543`); the flood map runs faults through the
+`runScenarioFault` hook (`features/water/use-flood-map-state.ts:362`, wired at
+`app/water/flood-map/page.tsx:127`); and `/water/command-center` shows the live
+`scenario_assets` count vs official tracking (`command-center/page.tsx:93`).
 
 ## 3. Flood map
 
@@ -98,6 +111,10 @@ the same transitions visually.
 ## 5. Verification notes
 
 * The twin never writes official observations: anchor returns `writes_observations:false`
-  (`ot.py:189`), setpoint checks observation ids before/after (`ot.py:199-218`).
+  (`ot.py:192`), setpoint checks observation ids before/after (`ot.py:202-219`).
+* Command-plane RBAC live-verified (2026-10-06): each of the four POST commands returned
+  `401` with no token, `403` for a viewer account, `200` for admin — GETs stay `200` open.
+  Guard declared once (`ot.py:36`) and covered by `tests/unit/test_ot_hmi_rbac.py`
+  (8 cases, incl. fail-closed missing-scope and permission-denial audit logging).
 * Provenance stays honest: Soft-OT rows are stored under `source_authority = SOFT_OT`
-  (6,201 observations, 2026-07-29 → 2026-09-26), separate from IRSA/FFD official rows.
+  (6,310 observations, 2026-07-29 → 2026-10-06), separate from IRSA/FFD official rows.

@@ -5,19 +5,20 @@
 * Passwords: **bcrypt** hashing; JWT (PyJWT) bearer tokens —
   `services/aquavision-service/infrastructure/auth/security.py`, `.../auth/jwt.py`
   (stated in `routers/auth.py:4`).
-* Login: `POST /auth/login` (`routers/auth.py:131`) validates against PostgreSQL and
-  returns `LoginResponse { access_token, user }` (`auth.py:53-54`, `:187`) including the
-  caller's `roles` and `permissions` (serialised at `auth.py:102-123`).
+* Login: `POST /auth/login` (`routers/auth.py:184`) validates against PostgreSQL and
+  returns `LoginResponse { access_token, user }` (`auth.py:54-57`, `:181`) including the
+  caller's `roles` and `permissions` (serialised at `auth.py:102-124`).
 * Protected reads decode the token with `get_current_user`
-  (`infrastructure/auth/jwt.py`), e.g. every workflow endpoint:
+  (`infrastructure/auth/jwt.py:56`), e.g. every workflow endpoint:
   `user: dict = Depends(get_current_user)` (`routers/alert_workflow.py:225, :323, :379, ...`).
   Without a token: HTTP 401 (verified live: `GET /water/alerts/queue` → 401).
 * Explicit guards: `require_permissions(...)` (`infrastructure/auth/rbac.py:136`) —
   used for model-governance actions `approve/promote/reject`
   (`APPROVE_GUARD = require_permissions("AQUAVISION_APPROVE_REPORT")`, `registry.py:19`)
-  and operator management (`auth.py:531`).
+  and operator management (`MANAGE_OPERATORS = require_permissions("MANAGE_OPERATORS")`,
+  `auth.py:547`).
 * Privilege-escalation blacklist: `system_admin`, `superuser`, `root` can never be
-  assigned (`auth.py:74`).
+  assigned (`auth.py:75`).
 
 ## 2. Roles and permissions (live data)
 
@@ -25,17 +26,20 @@ Seven roles exist in `shared.roles` (members in brackets):
 
 | Role | Members | Permissions held |
 |------|---------|------------------|
-| `admin` | 3 | full AQUAVISION set (read/analyze/export/ack/add-note/approve/manage-data/configure), escalate, resolve, send-instruction, verify-response, manage-operators, CROP_*, GEOVISION_READ, SYSTEM_ADMIN |
+| `admin` | 3 | **all 18** — full AQUAVISION set (read/analyze/export/ack/add-note/approve/manage-data/configure/manage-users), escalate, resolve, send-instruction, verify-response, manage-operators, CROP_*, GEOVISION_READ, SYSTEM_ADMIN |
 | `water_supervisor` | 5 | read, analyze, export, ack, add-note, approve-report, escalate, resolve, send-instruction, verify-response, manage-operators |
 | `field_officer` | 8 | read, ack, add-note |
 | `aquavision_analyst` | 1 | read, analyze, export |
-| `viewer` | 18 | read only |
+| `viewer` | 19 | read only |
 | `crop_analyst` | 0 | (reserved for the crop module) |
 | `geo_analyst` | 0 | (reserved for the geo module) |
 
 Canonical permission identifiers are declared in the database (`shared.permissions`,
-18 rows) and mirrored on the frontend in
-`packages/dashboard/src/lib/permissions.ts:3-17` (`PERMISSIONS` constant).
+18 rows — admin holds all 18, so the "full set" above is literally true). The
+UI-facing subset (13) is mirrored in
+`packages/dashboard/src/lib/permissions.ts:3-17` (`PERMISSIONS` constant); the
+remaining 5 (escalate/resolve/send-instruction/verify-response/manage-operators)
+are enforced server-side only.
 
 Permission checks are role→permission joins at request time
 (`shared.role_permissions` → `get_permissions`, `rbac.py:33`), so an administrator can
@@ -53,7 +57,7 @@ waterAccessLevel(): 'manager'  if AQUAVISION_MANAGE_DATA
 canSeeAnalysis()  = level !== 'viewer'      // analysis panels hidden from pure viewers
 ```
 
-Row-level scoping: `shared.user_region_scopes` (24 rows) restricts users to particular
+Row-level scoping: `shared.user_region_scopes` (25 rows) restricts users to particular
 regions; `get_region_scope` / descendant resolution lives in `rbac.py:56-136`.
 
 ## 4. Where enforcement happens
@@ -61,7 +65,8 @@ regions; `get_region_scope` / descendant resolution lives in `rbac.py:56-136`.
 | Layer | Mechanism | Evidence |
 |-------|-----------|----------|
 | Backend – workflow | `Depends(get_current_user)` on every endpoint | `alert_workflow.py:225+`; 401 without token (live-tested) |
-| Backend – governance mutations | `require_permissions(...)` dependency | `registry.py:19, :147, :157, :167`; `auth.py:531` |
+| Backend – OT + stress mutations | `require_permissions("AQUAVISION_ACKNOWLEDGE_ALERT")` guard | `ot.py:36` (`:180, :185, :199, :226`), `stress_alerts.py:20` (`ack`/`resolve`); live matrix 401/403/200 (2026-10-06) |
+| Backend – governance mutations | `require_permissions(...)` dependency | `registry.py:19, :147, :157, :167`; `auth.py:547` |
 | Backend – public read endpoints | intentionally open for demo UX (overview, models list, sensors) | `GET /water/overview` → 200 without token (live-tested) |
 | Frontend – route access | unauthenticated users redirected to `/login` | `context/AuthContext.tsx:27, :75-122` |
 | Frontend – page/nav visibility | permissions from login response drive navigation groups and analysis panels | `lib/navigation.ts`, `lib/permissions.ts:28-39` |
@@ -75,8 +80,8 @@ regions; `get_region_scope` / descendant resolution lives in `rbac.py:56-136`.
 
 `shared.users` carries `is_active`, `access_status`, `access_requested_at`,
 `last_login_at` — supporting a request → approve → login flow surfaced at
-`/system/access-requests` (nav entry `navigation.ts:107`). Live: 35 accounts, 35 active,
-13 with a recorded login.
+`/system/access-requests` (nav entry `navigation.ts:107`). Live: 36 accounts, 36 active,
+14 with a recorded login.
 
 ## 6. Verify live
 

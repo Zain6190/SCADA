@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from infrastructure.auth.rbac import require_permissions
 from infrastructure.db.engine import get_session
 from infrastructure.db.models import (
     WaterAsset,
@@ -31,6 +32,8 @@ from infrastructure.ot.persist import (
 )
 
 router = APIRouter(prefix="/ot", tags=["Soft OT"])
+
+OT_COMMAND_GUARD = require_permissions("AQUAVISION_ACKNOWLEDGE_ALERT")
 
 
 class SetpointRequest(BaseModel):
@@ -174,12 +177,12 @@ def list_commands(limit: int = 50, db: Session = Depends(get_session)):
     ]
 
 
-@router.post("/tick")
+@router.post("/tick", dependencies=[Depends(OT_COMMAND_GUARD)])
 def tick():
     return run_ot_tick(evaluate_thresholds=True)
 
 
-@router.post("/anchor")
+@router.post("/anchor", dependencies=[Depends(OT_COMMAND_GUARD)])
 def anchor_official(db: Session = Depends(get_session)):
     """Reload Soft OT plant state from the latest IRSA/FFD rows. Does not write official observations."""
     seed_ot_catalog(db)
@@ -193,7 +196,7 @@ def anchor_official(db: Session = Depends(get_session)):
     }
 
 
-@router.post("/hmi/setpoint")
+@router.post("/hmi/setpoint", dependencies=[Depends(OT_COMMAND_GUARD)])
 def hmi_setpoint(body: SetpointRequest, db: Session = Depends(get_session)):
     """Virtual HMI setpoint — Soft PLC AO only. Never writes water_observations."""
     before = db.execute(
@@ -220,7 +223,7 @@ def hmi_setpoint(body: SetpointRequest, db: Session = Depends(get_session)):
     return result
 
 
-@router.post("/hmi/fault")
+@router.post("/hmi/fault", dependencies=[Depends(OT_COMMAND_GUARD)])
 def hmi_fault(body: FaultRequest, db: Session = Depends(get_session)):
     allowed = {"comms_down", "sensor_stuck", "actuator_jam", "inflow_surge", "clear"}
     if body.kind not in allowed:

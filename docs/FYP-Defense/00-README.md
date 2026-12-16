@@ -2,7 +2,7 @@
 
 Everything needed to defend **IBCP-SCADA / AquaVision AI**: architecture, data, models,
 metrics, live demos, and the questions that matter. All numbers and commands in these
-files were executed on this machine (2026-10-05).
+files were executed on this machine (2026-10-07).
 
 ## 1. Quick start (defence machine)
 
@@ -51,14 +51,14 @@ Cross-references: `docs/ARCHITECTURE.md`, `docs/prediction-module-guide.md`.
 
 | | |
 |---|---|
-| Tests | 422 passed, 1 skipped · live API 18/18 · type-check clean |
+| Tests | 439 passed, 1 skipped · live API 18/18 · type-check clean |
 | Models | 44 flood regressors (`xgb-flood-v1.2`), avg R² **0.4824**; best Tarbela 3-day **0.8663** |
 | WAI model | blend R² **0.5248**, skill **+0.041** vs persistence (pure regressor 0.4675 — trails) |
 | Anomaly | IsolationForest per asset, `iforest-v1.0`, **EXPERIMENTAL**, summary ~1.6 s (was 58 s) |
 | Alerts | 59 total: 32 WAI_SEVERE, 21 HIGH_ET, 6 RAINFALL_DEFICIT · SLA scan 5-min |
-| RBAC | 7 roles, 18 permissions, 35 users; workflow endpoints 401 without JWT |
-| Data | 32,066 observations, 7 provenance sources, weekly indicators 1,249 rows |
-| Scheduler | 15 jobs (IRSA 01:30, FFD 01:00, retrain Sun 03:00-03:58, WAI Sun 04:00) |
+| RBAC | 7 roles, 18 permissions, 36 users; workflow endpoints 401 without JWT |
+| Data | 32,187 observations, 8 registered sources (7 with data), weekly indicators 1,249 rows |
+| Scheduler | 16 jobs (IRSA 01:30, FFD 01:00, OT series 01:45, retrain Sun 03:00-03:58, WAI Sun 04:00) |
 
 **Demo order (≈5 min)**
 
@@ -79,7 +79,7 @@ open by design; anomaly model is experimental/advisory.
 
 ```powershell
 # code
-python -m pytest tests -q        # (in services/aquavision-service) 422 passed
+python -m pytest tests -q        # (in services/aquavision-service) 439 passed
 # runtime
 .\scripts\Start-All.ps1; .\scripts\Test-API.ps1
 # numbers

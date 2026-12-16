@@ -530,12 +530,49 @@ def job_alert_sla_scan():
         session.close()
 
 
+def job_collect_ot_series():
+    """Refresh the Soft-OT daily replay corpus (daily 01:45 UTC)."""
+    pipeline_type = "OT_COLLECT"
+
+    with get_db_session() as conn:
+        if not acquire_pipeline_lock(conn, pipeline_type):
+            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+            return
+
+        run_id = create_pipeline_run(conn, pipeline_type)
+
+        try:
+            import subprocess
+            code = (
+                f"import sys; sys.path.insert(0, r'{APP_ROOT}'); "
+                "from scripts.collect_ot_dataset import collect; "
+                "print(collect(14, ingest_official=True))"
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                capture_output=True, text=True, timeout=900, cwd=APP_ROOT
+            )
+            if result.returncode == 0:
+                complete_pipeline_run(conn, run_id, "SUCCESS")
+                logger.info(f"OT series collect OK: {result.stdout[-300:]}")
+            else:
+                complete_pipeline_run(conn, run_id, "FAILED", result.stderr[-500:] if result.stderr else "unknown error")
+                logger.error(f"OT series collect failed: {result.stderr[-500:]}")
+        except Exception as e:
+            complete_pipeline_run(conn, run_id, "FAILED", str(e))
+            logger.exception(f"OT series collect error: {e}")
+        finally:
+            release_pipeline_lock(conn, pipeline_type)
+
+
 if __name__ == "__main__":
     # Schedule: daily at 06:30 PKT (01:30 UTC)
     schedule.every().day.at("01:30").do(job_ingest_irsa)
 
     # FFD: daily at 06:00 PKT (01:00 UTC) — before IRSA
     schedule.every().day.at("01:00").do(job_ingest_ffd)
+
+    schedule.every().day.at("01:45").do(job_collect_ot_series)
 
     # ML retrain: weekly on Sunday at 03:00 UTC (08:00 PKT)
     schedule.every().sunday.at("03:00").do(job_train_models)

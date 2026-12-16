@@ -109,6 +109,7 @@ export interface FloodTerritoryProperties {
   ot_source?: string
   ot_mode?: string
   ot_device_code?: string
+  ot_device_id?: number | null
   inside?: ThreatenedPlace[]
 }
 
@@ -116,6 +117,38 @@ export interface FloodTerritoryFeature {
   type: string
   geometry: { type?: string; coordinates?: unknown }
   properties: FloodTerritoryProperties
+}
+
+export interface ForecastHorizonProperties {
+  horizon_days: number
+  flood_probability: number | null
+  flood_severity: string | null
+  flood_asset_id: number | null
+  flood_asset_name: string | null
+  highflow_probability: number | null
+  highflow_severity: string | null
+  highflow_asset_id: number | null
+  highflow_asset_name: string | null
+  asset_count: number
+  alert: boolean
+}
+
+export interface DistrictForecastProperties {
+  region_id: number
+  name: string
+  region_type: string
+  province: string | null
+  asset_count: number
+  max_flood_probability: number | null
+  max_flood_severity: string | null
+  alert: boolean
+  horizons: ForecastHorizonProperties[]
+}
+
+export interface DistrictForecastFeature {
+  type: string
+  geometry: { type?: string; coordinates?: unknown }
+  properties: DistrictForecastProperties
 }
 
 export interface RegionAlert {
@@ -139,6 +172,7 @@ export interface LayerState {
   showLabels: boolean
   showWarnings: boolean
   showRainfall: boolean
+  showForecast: boolean
 }
 
 interface FloodMapOverview {
@@ -303,6 +337,22 @@ async function fetchTerritory(): Promise<TerritoryPayload> {
   }
 }
 
+async function fetchDistrictForecast(): Promise<{ features: DistrictForecastFeature[]; degraded: string[] }> {
+  try {
+    const res = await fetch(`${API_BASE}/water/flood-map/district-forecast`)
+    if (!res.ok) {
+      return { features: [], degraded: ['forecast'] }
+    }
+    const payload = await res.json()
+    return {
+      features: Array.isArray(payload.features) ? payload.features : [],
+      degraded: [],
+    }
+  } catch {
+    return { features: [], degraded: ['forecast'] }
+  }
+}
+
 export type StreamStatus = 'connecting' | 'live' | 'polling'
 
 export function useFloodMapState() {
@@ -319,6 +369,14 @@ export function useFloodMapState() {
   const territory = useQuery({
     queryKey: ['flood-map', 'territory'],
     queryFn: fetchTerritory,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+    retry: 1,
+  })
+
+  const districtForecast = useQuery({
+    queryKey: ['flood-map', 'district-forecast'],
+    queryFn: fetchDistrictForecast,
     refetchInterval: 30_000,
     staleTime: 15_000,
     retry: 1,
@@ -344,6 +402,7 @@ export function useFloodMapState() {
     }
     const refreshTerritory = () => {
       queryClient.invalidateQueries({ queryKey: ['flood-map', 'territory'] })
+      queryClient.invalidateQueries({ queryKey: ['flood-map', 'district-forecast'] })
     }
     source.addEventListener('overview', refreshOverview)
     source.addEventListener('territory', refreshTerritory)
@@ -403,6 +462,7 @@ export function useFloodMapState() {
     showLabels: true,
     showWarnings: true,
     showRainfall: false,
+    showForecast: false,
   })
 
   // Controls
@@ -419,9 +479,10 @@ export function useFloodMapState() {
   const floodClassifications = overview.data?.floodClassifications ?? {}
   const territories = territory.data?.territories ?? []
   const regionAlerts = territory.data?.regionAlerts ?? []
+  const districtForecasts = districtForecast.data?.features ?? []
   const degraded = useMemo(
-    () => [...(overview.data?.degraded ?? []), ...(territory.data?.degraded ?? [])],
-    [overview.data?.degraded, territory.data?.degraded],
+    () => [...(overview.data?.degraded ?? []), ...(territory.data?.degraded ?? []), ...(districtForecast.data?.degraded ?? [])],
+    [overview.data?.degraded, territory.data?.degraded, districtForecast.data?.degraded],
   )
 
   const assetsById = useMemo(() => {
@@ -574,7 +635,7 @@ export function useFloodMapState() {
   return {
     // Data
     assets, assetsById, ffdWarnings: alertMarkers, floodClassifications, ffdMarkers,
-    territories, regionAlerts, selectedDistrict, selectedTerritory, alertedPopulation,
+    territories, regionAlerts, districtForecasts, selectedDistrict, selectedTerritory, alertedPopulation,
     // UI
     loading, calculating, error, selectedAsset, mobileSidebarOpen, degraded, impactReason,
     streamStatus,

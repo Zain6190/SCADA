@@ -220,7 +220,7 @@ def backtest_all_assets(
 
         for horizon in horizons:
             try:
-                X, y, feature_names = builder.build_training_table(
+                X, y, feature_names, weights = builder.build_training_table(
                     asset_id=asset_id,
                     start_date=datetime.utcnow() - timedelta(days=365),
                     end_date=datetime.utcnow(),

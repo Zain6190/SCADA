@@ -17,8 +17,8 @@ Four containers are defined in `docker-compose.yml`:
 | `frontend`      | `ibcp-frontend` | built from `packages/dashboard/Dockerfile` (`:104-106`) | `3000→3000` (`:113-114`) | Next.js static export on nginx |
 
 The API declares a Docker healthcheck against `/health/live` (`docker-compose.yml:65-70`);
-the scheduler does not serve HTTP, so its healthcheck targets the shared image port
-(`docker-compose.yml:94-101`).
+the scheduler does not serve HTTP, so its healthcheck instead verifies the process
+cmdline still contains `scheduler.main` (`docker-compose.yml:94-101`).
 
 ## 2. Backend layering
 
@@ -34,7 +34,7 @@ services/aquavision-service/
 ├── scheduler/         # background scheduler (see 03-scheduler.md)
 ├── ml/ + ml/models/   # inference code and trained artifacts
 ├── alembic/ migrations/          # schema migrations
-└── tests/             # pytest suite (422 tests)
+└── tests/             # pytest suite (440 tests)
 ```
 
 The FastAPI application is created in `services/aquavision-service/main.py:169-174`

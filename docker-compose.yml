@@ -91,7 +91,8 @@ services:
         condition: service_started
     networks:
       - scada-net
-    # Scheduler does not serve HTTP; image healthcheck targets :8100.
+    # Scheduler does not serve HTTP; healthcheck greps the process cmdline
+    # for scheduler.main instead of probing a port.
     healthcheck:
       test: ["CMD-SHELL", "tr '\\0' ' ' < /proc/1/cmdline | grep -q scheduler.main"]
       interval: 60s

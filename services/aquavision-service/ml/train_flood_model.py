@@ -50,7 +50,15 @@ def train_all_assets(horizons=[7, 14, 30]):
             logger.info(f"{'='*60}")
             
             builder = FloodFeatureBuilder(session)
-            
+
+            # Concrete per-asset target from ml/targets.py — same map the
+            # scheduled retrain uses, so labels and saved metadata never
+            # drift from production ('auto' would pick inflow-preferring
+            # labels and break field routing + persistence blend on load).
+            from ml.targets import resolve_target_field
+            target_field = resolve_target_field(session, asset.id)
+            logger.info(f"Target field: {target_field}")
+
             # Use ALL available data — Kaggle has 4.7 years
             end_date = datetime.utcnow()
             start_date = datetime(2020, 1, 1)  # Get everything since 2020
@@ -65,6 +73,7 @@ def train_all_assets(horizons=[7, 14, 30]):
                     forecast_horizon=horizon,
                     source_priority=True,  # Use best value per date (IRSA > FFD > Kaggle)
                     real_only=REAL_ONLY,   # Exclude synthetic/simulated observations
+                    target_field=target_field,
                 )
                 
                 if len(X) == 0:
@@ -83,6 +92,7 @@ def train_all_assets(horizons=[7, 14, 30]):
                     y=y,
                     feature_names=feature_names,
                     horizon=horizon,
+                    target_field=target_field,
                 )
                 results.append(metrics)
                 
@@ -94,6 +104,7 @@ def train_all_assets(horizons=[7, 14, 30]):
                         y=y,
                         feature_names=feature_names,
                         horizon=horizon,
+                        target_field=target_field,
                     )
                     results.append(hf_metrics)
                     logger.info(f"  High-flow model: R2={hf_metrics.get('r2', 'N/A')}")

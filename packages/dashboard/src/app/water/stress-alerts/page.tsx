@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { Spinner, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import { useWaterRegions } from '@/features/water/hooks'
+import { useAuth } from '@/context/AuthContext'
+import { PERMISSIONS } from '@/lib/permissions'
 import type { StressAlertRow } from '@/features/water/types'
 import { fmtDateTime, titleCase } from '@/lib/format'
 
@@ -48,6 +50,8 @@ export default function StressAlertsPage() {
 
 function StressAlertsView() {
   const searchParams = useSearchParams()
+  const { hasPermission } = useAuth()
+  const canAct = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const regionId = Number(searchParams.get('region_id')) || null
   const regions = useWaterRegions()
   const regionName = regionId
@@ -191,12 +195,12 @@ function StressAlertsView() {
 
                         {/* Actions */}
                         <div className="flex flex-col items-end gap-3 sm:min-w-[120px]">
-                          {(alert.status || '').toUpperCase() === 'NEW' && (
+                          {canAct && (alert.status || '').toUpperCase() === 'NEW' && (
                             <button onClick={() => handleAck(alert.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-brand/25 bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand-soft">
                               <CheckCircle className="h-3.5 w-3.5" /> Acknowledge
                             </button>
                           )}
-                          {isOpenStatus(alert.status) && (
+                          {canAct && isOpenStatus(alert.status) && (
                             <button onClick={() => handleResolve(alert.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-ok/25 bg-ok-soft px-3 py-1.5 text-xs font-medium text-ok transition-colors hover:bg-ok-soft">
                               <CheckCircle className="h-3.5 w-3.5" /> Resolve
                             </button>
