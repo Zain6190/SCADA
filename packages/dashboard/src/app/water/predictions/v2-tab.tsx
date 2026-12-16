@@ -44,11 +44,12 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: 'emerald' | 'sky' 
   quantile_q10_q90: { label: 'Quantile 80% CI', tone: 'emerald' },
   residual_p90: { label: 'Residual ±p90', tone: 'sky' },
   physics_band: { label: 'Physics band', tone: 'sky' },
+  persistence_band: { label: 'Persistence band', tone: 'sky' },
   r2_band: { label: 'Quality band', tone: 'amber' },
   pct_heuristic: { label: '±15% heuristic', tone: 'neutral' },
 }
 
-function statusTone(status: string): 'emerald' | 'sky' | 'amber' | 'red' | 'neutral' {
+function statusTone(status?: string | null): 'emerald' | 'sky' | 'amber' | 'red' | 'neutral' {
   const s = (status || '').toLowerCase()
   if (s.includes('critical') || s.includes('severe')) return 'red'
   if (s.includes('stressed') || s.includes('moderate') || s.includes('high')) return 'amber'
@@ -133,7 +134,9 @@ function NationalOverviewPanel({ data }: { data: V2NationalOverview }) {
             <div className="text-[10px] font-semibold uppercase text-ink-subtle">National WAI</div>
             <div className="mt-1 flex items-center gap-2">
               <span className="text-2xl font-bold text-ink">{data.national_wai?.toFixed(1) ?? '—'}</span>
-              <Badge tone={statusTone(data.national_status)}>{data.national_status}</Badge>
+              {data.national_status && (
+                <Badge tone={statusTone(data.national_status)}>{data.national_status}</Badge>
+              )}
             </div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
@@ -155,8 +158,8 @@ function NationalOverviewPanel({ data }: { data: V2NationalOverview }) {
             >
               <MapPin className="h-3 w-3 text-ink-subtle" />
               <span className="text-ink-muted">{p.province}</span>
-              <span className="font-semibold text-ink">{p.wai_score}</span>
-              <Badge tone={statusTone(p.category)}>{p.category}</Badge>
+              <span className="font-semibold text-ink">{p.wai_score ?? '—'}</span>
+              {p.category && <Badge tone={statusTone(p.category)}>{p.category}</Badge>}
             </span>
           ))}
         </div>
@@ -323,8 +326,8 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-line-strong" opacity={0.5} />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} interval="preserveStartEnd" minTickGap={24} />
-              <YAxis tick={{ fontSize: 10 }} width={56} />
+              <XAxis dataKey="date" tick={{ fontSize: 12 }} interval="preserveStartEnd" minTickGap={24} />
+              <YAxis tick={{ fontSize: 12 }} width={56} />
               <RTooltip
                 formatter={(value: unknown, name: string) => {
                   if (Array.isArray(value)) {
@@ -336,13 +339,13 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
                   return [Number(value).toLocaleString(), name]
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
               {chart.danger_level != null && (
                 <ReferenceLine
                   y={chart.danger_level}
                   stroke="#ef4444"
                   strokeDasharray="4 4"
-                  label={{ value: 'Danger', fontSize: 10, fill: '#ef4444', position: 'insideTopRight' }}
+                  label={{ value: 'Danger', fontSize: 12, fill: '#ef4444', position: 'insideTopRight' }}
                 />
               )}
               {chart.warning_level != null && (
@@ -350,7 +353,7 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
                   y={chart.warning_level}
                   stroke="#f59e0b"
                   strokeDasharray="4 4"
-                  label={{ value: 'Warning', fontSize: 10, fill: '#f59e0b', position: 'insideTopRight' }}
+                  label={{ value: 'Warning', fontSize: 12, fill: '#f59e0b', position: 'insideTopRight' }}
                 />
               )}
               <Area

@@ -37,7 +37,7 @@ export function SystemStatusIndicator() {
       />
       <span
         className={cn(
-          'text-xs font-medium',
+          'whitespace-nowrap text-xs font-medium',
           isError ? 'text-crit' : isPending ? 'text-ink-muted' : 'text-ok'
         )}
       >

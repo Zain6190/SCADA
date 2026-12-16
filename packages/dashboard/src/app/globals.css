@@ -25,12 +25,12 @@
 
   /* ── Lines ────────────────────────────────────────────────────────── */
   --line: 193 205 206;          /* #C1CDCE  hairline borders           */
-  --line-strong: 157 177 175;   /* #9DB1AF  input & secondary button   */
+  --line-strong: 140 163 160;   /* #8CA3A0  input & secondary button   */
 
   /* ── Text ─────────────────────────────────────────────────────────── */
   --ink: 36 52 49;              /* #243431  headings, values  11.8:1   */
-  --ink-muted: 70 91 87;        /* #465B57  body copy          6.6:1   */
-  --ink-subtle: 85 103 99;      /* #556763  labels, captions   5.4:1   */
+  --ink-muted: 58 79 75;        /* #3A4F4B  body copy          7.7:1   */
+  --ink-subtle: 63 82 78;       /* #3F524E  labels, captions   7.5:1   */
 
   /* ── Brand ────────────────────────────────────────────────────────── */
   --brand: 36 103 92;           /* #24675C  primary action     6.0:1   */
@@ -61,6 +61,17 @@
   --sev-warning: 140 80 0;        --sev-warning-soft: 249 220 186;
   --sev-severe: 159 61 0;         --sev-severe-soft: 252 212 195;
   --sev-critical: 172 39 34;      --sev-critical-soft: 254 210 204;
+
+  /* ── Charts ───────────────────────────────────────────────────────────
+   * Recharts accepts CSS colours in its inline props, so every chart reads
+   * these tokens instead of hard-coded slate hexes. Theme changes happen
+   * here once — no chart component carries its own palette.
+   */
+  --chart-axis: 58 79 75;          /* ink-muted */
+  --chart-grid: 193 205 206;       /* line */
+  --chart-tooltip-bg: 241 244 243; /* surface */
+  --chart-tooltip-border: 140 163 160; /* line-strong */
+  --chart-tooltip-fg: 36 52 49;    /* ink */
 }
 
 /* ── Inverted navigation surface ──────────────────────────────────────
@@ -104,12 +115,35 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    font-size: 17px;
+  }
+
+  @media (min-width: 1600px) {
+    html {
+      font-size: 18px;
+    }
   }
 
   body {
     background-color: rgb(var(--canvas));
     color: rgb(var(--ink));
+    font-size: 1rem; /* 17-18px body - readable from the back of a projector room */
+    line-height: 1.6;
     font-feature-settings: 'cv05' 1; /* single-storey g, steadier at small sizes */
+  }
+
+  /* Data tables read at 17px; headers stay compact but never below 14px. */
+  table {
+    font-size: 1rem;
+  }
+
+  th {
+    font-size: 0.875rem;
+    letter-spacing: 0.04em;
+  }
+
+  td {
+    font-size: 1rem;
   }
 
   /* Readings must not jitter between refreshes. */
@@ -215,4 +249,64 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ── Readability floor (single global rule) ──────────────────────────────
+ * Legacy pages still carry arbitrary Tailwind sizes below 14px. They are
+ * lifted here once instead of being hunted through every component, so no
+ * label, table header, badge or chart tick can fall under the floor.
+ * Unlayered + !important deliberately beats the generated utility class.
+ */
+[class~="text-[9px]"],
+[class~="text-[10px]"],
+[class~="text-[11px]"],
+[class~="text-[12px]"] {
+  font-size: 0.875rem !important; /* 14px */
+  line-height: 1.5 !important;
+}
+
+/* ── Chart theme (single global rule) ────────────────────────────────────
+ * Recharts writes its colours inline, so token theming is enforced here.
+ * Axis text, grids and tooltips now match the light "Indus Slate" canvas;
+ * semantic series colours (red warning, amber danger) are left untouched.
+ */
+.recharts-text {
+  font-size: 0.875rem !important; /* 14px */
+}
+
+.recharts-cartesian-axis-tick-value {
+  fill: rgb(var(--chart-axis)) !important;
+}
+
+.recharts-legend-item-text,
+.recharts-default-tooltip {
+  font-size: 0.875rem !important;
+}
+
+.recharts-legend-item-text {
+  color: rgb(var(--chart-axis)) !important;
+}
+
+.recharts-cartesian-grid line {
+  stroke: rgb(var(--chart-grid)) !important;
+}
+
+.recharts-cartesian-axis-line {
+  stroke: rgb(var(--chart-axis)) !important;
+}
+
+.recharts-tooltip-cursor {
+  fill: rgb(var(--chart-axis) / 0.08) !important;
+}
+
+.recharts-default-tooltip {
+  background-color: rgb(var(--chart-tooltip-bg)) !important;
+  border: 1px solid rgb(var(--chart-tooltip-border)) !important;
+  color: rgb(var(--chart-tooltip-fg)) !important;
+  border-radius: 8px !important;
+}
+
+.recharts-tooltip-label,
+.recharts-tooltip-item {
+  color: rgb(var(--chart-tooltip-fg)) !important;
 }

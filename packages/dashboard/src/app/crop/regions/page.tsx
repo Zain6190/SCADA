@@ -45,10 +45,11 @@ const healthyCount = REGIONS.filter((r) => r.healthy).length
 const avgForecast = REGIONS.reduce((s, r) => s + r.forecastTPerHa, 0) / REGIONS.length
 
 const TOOLTIP_STYLE = {
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
+  backgroundColor: 'rgb(var(--chart-tooltip-bg))',
+  border: '1px solid rgb(var(--chart-tooltip-border))',
   borderRadius: 12,
-  color: '#e2e8f0',
+  color: 'rgb(var(--chart-tooltip-fg))',
+  fontSize: 12,
 }
 
 export default function CropRegionsPage() {

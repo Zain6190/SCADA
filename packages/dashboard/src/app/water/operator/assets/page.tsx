@@ -175,7 +175,7 @@ export default function OperatorAssetsPage() {
                             <td className="px-6 py-4 text-center"><DataAge hours={asset.data_age_hours} /></td>
                             <td className="px-6 py-4 text-center">
                               {asset.active_alert_count > 0 ? (
-                                <span className="inline-flex items-center justify-center w-7 h-7 text-[11px] font-bold text-white bg-crit-soft rounded-full">
+                                <span className="inline-flex items-center justify-center w-7 h-7 text-[11px] font-bold text-crit bg-crit-soft rounded-full">
                                   {asset.active_alert_count}
                                 </span>
                               ) : (

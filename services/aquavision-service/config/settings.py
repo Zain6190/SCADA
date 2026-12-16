@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     DB_KEEPALIVE: bool = True
     DB_KEEPALIVE_SECONDS: int = 120
 
+    # Soft OT background ticking. Off by default: the twin keeps its state in
+    # process memory, so every API instance pointed at the same database (a
+    # teammate's laptop, a hosted copy) ran its own twin and they kept undoing
+    # each other's scenario alerts. Ticks are driven by the "Run tick" button
+    # unless a single designated instance turns this on.
+    SOFT_OT_AUTO_TICK: bool = False
+    SOFT_OT_TICK_SECONDS: int = 60
+
     # Schemas
     AQUAVISION_SCHEMA: str = "aquavision"
     SHARED_SCHEMA: str = "shared"

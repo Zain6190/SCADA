@@ -28,6 +28,22 @@ SERVICE_ACCOUNT_KEY = Path(__file__).resolve().parent / "service-account.json"
 _PSYCOPG2_DSN = DB_URL.replace("postgresql+psycopg2://", "postgresql://")
 START_DATE = os.getenv("GEE_START_DATE", "2021-01-01")
 END_DATE = os.getenv("GEE_END_DATE") or date.today().isoformat()
+# Optional backfill controls: fetch the full START_DATE..END_DATE window for a
+# subset of regions and merge the result into the existing CSV.
+FULL_HISTORY = os.getenv("GEE_FULL_HISTORY", "").strip().lower() in {"1", "true", "yes"}
+REGION_IDS = {
+    int(part)
+    for part in os.getenv("GEE_REGION_IDS", "").replace(" ", "").split(",")
+    if part
+}
+CHUNK_MONTHS = int(os.getenv("GEE_CHUNK_MONTHS", "12"))
+DATASETS = {
+    part.strip()
+    for part in os.getenv(
+        "GEE_DATASETS", "rainfall_mm,et_mm,water_extent,ndvi"
+    ).split(",")
+    if part.strip()
+}
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "Data" / "raw"
 
@@ -49,6 +65,8 @@ def load_regions() -> list[dict]:
     )
     rows = []
     for rid, name, rtype, geojson in cur.fetchall():
+        if REGION_IDS and rid not in REGION_IDS:
+            continue
         rows.append(
             {
                 "type": "Feature",
@@ -214,8 +232,9 @@ def _load_existing() -> tuple[list[dict] | None, list[str] | None]:
 def _fetch_start(existing: list[dict] | None) -> str:
     """Start of the fetch window: newest CSV month minus a 2-month repair
     overlap, so trailing incomplete months get re-pulled once finalized.
-    Full history is only fetched when no CSV exists yet."""
-    if not existing:
+    Full history is fetched when no CSV exists yet, or when
+    GEE_FULL_HISTORY=1 is set for a targeted backfill."""
+    if not existing or FULL_HISTORY:
         return START_DATE
     latest = max(r["month"] for r in existing)
     d = date.fromisoformat(latest[:10]).replace(day=1)
@@ -245,16 +264,18 @@ def main() -> None:
     months = month_ranges(fetch_start, END_DATE)
     print(f"[gee_fetch] {len(months)} months ({fetch_start} -> {END_DATE})")
 
-    datasets = {
+    all_datasets = {
         "rainfall_mm": _precip_ic(months),
         "et_mm": _et_ic(months),
         "water_extent": _jrc_ic(months),
         "ndvi": _ndvi_ic(months),
     }
+    datasets = {name: ic for name, ic in all_datasets.items() if name in DATASETS}
+    print(f"[gee_fetch] datasets: {', '.join(datasets)}")
 
     month_ids = [s for s, _e in months]
     results = []
-    CHUNK = 12
+    CHUNK = max(1, CHUNK_MONTHS)
     for name, ic in datasets.items():
         print(f"[gee_fetch] reducing {name} ...")
         for chunk_start in range(0, len(month_ids), CHUNK):
@@ -282,8 +303,24 @@ def main() -> None:
 
     path = RAW_DIR / "region_features.csv"
     if existing is not None:
-        kept = [r for r in existing if r["month"][:10] < fetch_start]
         fieldnames = existing_fields
+        result_keys = {(int(r["region_id"]), r["month"][:10]) for r in results}
+        existing_by_key = {
+            (int(r["region_id"]), r["month"][:10]): r for r in existing
+        }
+        kept = [
+            r
+            for r in existing
+            if (int(r["region_id"]), r["month"][:10]) not in result_keys
+        ]
+        # A targeted backfill replaces only the datasets it fetched; keep the
+        # other columns (including the labelled IMERG/MOD16A2 fallbacks) intact.
+        for row in results:
+            old = existing_by_key.get((int(row["region_id"]), row["month"][:10]))
+            if old:
+                for column, value in old.items():
+                    if column not in row and value:
+                        row[column] = value
     else:
         kept = []
         fieldnames = ["region_id", "month"] + list(datasets.keys())

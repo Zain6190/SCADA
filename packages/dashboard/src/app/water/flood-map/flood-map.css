@@ -127,18 +127,50 @@ input[type="range"].flood-slider::-moz-range-thumb {
   display: none !important;
 }
 
+/* Compact one-line asset labels: name + flood probability. Details live in the
+   click popup, so labels stay small enough not to collide. */
 .asset-label-tooltip {
-  background: rgb(var(--surface)) !important;
+  background: rgb(var(--surface) / 0.94) !important;
   border: 1px solid rgb(var(--line)) !important;
-  border-radius: 6px !important;
-  padding: 4px 8px !important;
+  border-radius: 999px !important;
+  padding: 1px 7px !important;
   color: rgb(var(--ink)) !important;
-  font-size: 11px !important;
-  box-shadow: 0 4px 12px rgb(var(--ink) / 0.14) !important;
+  font-size: 12px !important;
+  line-height: 18px !important;
+  white-space: nowrap !important;
+  box-shadow: 0 1px 4px rgb(var(--ink) / 0.12) !important;
 }
 
 .asset-label-tooltip::before {
-  border-right-color: rgb(var(--line)) !important;
+  display: none !important;
+}
+
+.asset-label-selected {
+  border-color: rgb(var(--brand)) !important;
+  box-shadow: 0 0 0 2px rgb(var(--brand) / 0.25) !important;
+}
+
+.asset-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.asset-label-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.asset-label-name {
+  font-weight: 600;
+}
+
+.asset-label-prob {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Leaflet popup styling */

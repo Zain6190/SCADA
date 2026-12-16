@@ -54,15 +54,6 @@ ACCURACY_MIN_SAMPLES = 5
 # Assets whose discharge path is upstream physics routing (not the ML target)
 PHYSICS_ASSETS = frozenset({3, 4, 5, 6, 7, 8, 11})
 
-# WAI severity thresholds (from domain/water_classifier.py)
-WAI_THRESHOLDS = {
-    "critical_min": 25.0,
-    "severe_min": 40.0,
-    "stressed_min": 55.0,
-    "moderate_min": 70.0,
-}
-
-
 # ─── Data Classes ────────────────────────────────────────────────────────────
 
 @dataclass
@@ -390,6 +381,23 @@ class AquaVisionPredictionModel:
         accuracy_by_lead = self._get_accuracy_by_lead(asset_id)
         validation_by_lead = self._get_validation_by_lead(asset_id, lead_times)
 
+        # Skill gate (physics assets): routing must beat persistence in a
+        # recent walk-forward backtest, else persistence is shown. The chosen
+        # method's backtest replaces the unrelated XGBoost holdout accuracy.
+        gate: Dict[int, Dict] = {}
+        if asset_id in PHYSICS_ASSETS:
+            from ml import skill_gate
+            gate = skill_gate.evaluate(self.session, asset_id, lead_times)
+            for lt, g in gate.items():
+                st = g["stats"]
+                # Too few backtest pairs -> "not yet validated", never the
+                # XGBoost holdout score (it describes a different method).
+                accuracy_by_lead[lt] = (
+                    max(0.0, min(1.0, 1.0 - st["mape_pct"] / 100.0))
+                    if st.get("n", 0) >= ACCURACY_MIN_SAMPLES else None
+                )
+                validation_by_lead.pop(lt, None)  # XGB validation does not describe this method
+
         for lead_time in lead_times:
             forecast = self._build_lead_time_forecast(
                 asset_id=asset_id,
@@ -406,6 +414,7 @@ class AquaVisionPredictionModel:
                 ml_predictions=ml_predictions,
                 upstream_discharge=upstream_discharge,
                 confidence=accuracy_by_lead.get(lead_time),
+                gate_method=(gate.get(lead_time) or {}).get("method"),
             )
             forecast.model_status = validation_by_lead.get(lead_time)
             predictions[f"{lead_time}_day"] = forecast
@@ -430,12 +439,22 @@ class AquaVisionPredictionModel:
             "accuracy_7day": acc7,
             "accuracy_14day": acc14,
             "features_used": None,
-            "prediction_method": self._get_prediction_method(asset_id),
+            "prediction_method": self._gated_method_label(asset_id, gate),
+            "method_by_lead": {str(lt): g["method"] for lt, g in gate.items()},
+            "skill_gate": {
+                str(lt): {m: c for m, c in g["candidates"].items()} for lt, g in gate.items()
+            } or None,
             "accuracy_status": "VALIDATED" if validated else "NOT_VALIDATED",
             "model_validation": {str(lt): s for lt, s in validation_by_lead.items()},
             # Holdout coverage of the q10-q90 interval (honest, measured;
             # None for physics assets / models without quantile intervals)
             "ci_coverage_80": self._ml_ci_coverage.get(asset_id),
+            # Backtest error per horizon in physical units, so a high MAPE can
+            # be read correctly: MAE / bias in cusecs (bias > 0 = over-predicts).
+            "accuracy_detail": (
+                {str(lt): g["stats"] for lt, g in gate.items() if g["stats"].get("n")}
+                or self._get_accuracy_detail(asset_id)
+            ),
         }
 
         return AssetPrediction(
@@ -518,6 +537,42 @@ class AquaVisionPredictionModel:
             out[int(row["horizon"])] = max(0.0, min(1.0, 1.0 - mape / 100.0))
         return out
 
+    def _get_accuracy_detail(self, asset_id: int) -> Dict[str, Dict[str, float]]:
+        """Per-horizon backtest stats from prediction_errors (same filter as
+        _get_accuracy_by_lead): n, MAPE %, MAE and mean signed error (bias),
+        both in cusecs. Empty when nothing has been scored."""
+        if self.session is None:
+            return {}
+        from sqlalchemy import text as sql_text
+        try:
+            rows = self.session.execute(
+                sql_text("""
+                    SELECT horizon, COUNT(*) AS n, AVG(error_pct) AS mape,
+                           AVG(ABS(error)) AS mae, AVG(error) AS bias,
+                           MAX(target_date) AS last_target
+                    FROM aquavision.prediction_errors
+                    WHERE asset_id = :aid
+                      AND data_origin = 'REAL'
+                      AND model_version NOT LIKE 'flood_classifier%'
+                      AND horizon IN (3, 7, 14)
+                    GROUP BY horizon
+                """),
+                {"aid": asset_id},
+            ).mappings().all()
+        except Exception as e:
+            logger.debug("prediction_errors detail unavailable for asset %s: %s", asset_id, e)
+            return {}
+        return {
+            str(int(r["horizon"])): {
+                "n": int(r["n"] or 0),
+                "mape_pct": round(float(r["mape"] or 0.0), 1),
+                "mae_cusecs": round(float(r["mae"] or 0.0)),
+                "bias_cusecs": round(float(r["bias"] or 0.0)),
+                "last_scored": str(r["last_target"]) if r["last_target"] is not None else None,
+            }
+            for r in rows
+        }
+
     def _get_current_observation(self, asset_id: int) -> Optional[Dict]:
         """Get latest observation for an asset."""
         if self.session is None:
@@ -525,12 +580,15 @@ class AquaVisionPredictionModel:
 
         from sqlalchemy import text as sql_text
 
+        from infrastructure.thresholds.engine import official_observation_sql
+
         row = self.session.execute(
-            sql_text("""
+            sql_text(f"""
                 SELECT observed_at, water_level_ft, inflow_cusecs,
                        outflow_cusecs, discharge_cusecs
                 FROM aquavision.water_observations
                 WHERE asset_id = :aid
+                  AND {official_observation_sql()}
                 ORDER BY observed_at DESC
                 LIMIT 1
             """),
@@ -674,8 +732,10 @@ class AquaVisionPredictionModel:
 
             # Get recent observations for classifier
 
+            from infrastructure.thresholds.engine import official_observation_sql
+
             rows = self.session.execute(
-                sql_text("""
+                sql_text(f"""
                     SELECT observed_at,
                            COALESCE(inflow_cusecs, discharge_cusecs) AS inflow_cusecs,
                            outflow_cusecs, water_level_ft, discharge_cusecs
@@ -687,7 +747,8 @@ class AquaVisionPredictionModel:
                                ) AS rn
                         FROM aquavision.water_observations
                         WHERE asset_id = :aid
-                        AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
+                          AND {official_observation_sql()}
+                          AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
                     ) ranked
                     WHERE rn = 1
                     ORDER BY observed_at DESC
@@ -845,11 +906,14 @@ class AquaVisionPredictionModel:
         placeholders = ", ".join([f":a{i}" for i in range(len(upstream_ids))])
         params = {f"a{i}": aid for i, aid in enumerate(upstream_ids)}
 
+        from infrastructure.thresholds.engine import official_observation_sql
+
         rows = self.session.execute(
             sql_text(f"""
                 SELECT asset_id, discharge_cusecs, inflow_cusecs
                 FROM aquavision.water_observations
                 WHERE asset_id IN ({placeholders})
+                  AND {official_observation_sql()}
                 ORDER BY observed_at DESC
             """),
             params,
@@ -867,6 +931,16 @@ class AquaVisionPredictionModel:
             return None
 
         return sum(latest.values())
+
+    def _gated_method_label(self, asset_id: int, gate: Dict[int, Dict]) -> str:
+        methods = {g["method"] for g in gate.values()}
+        if not methods:
+            return self._get_prediction_method(asset_id)
+        if methods == {"persistence"}:
+            return "persistence"
+        if methods == {"physics_routing"}:
+            return "physics_routing"
+        return "skill_gated"
 
     def _get_prediction_method(self, asset_id: int) -> str:
         """Human-readable prediction method for metadata (honest provenance)."""
@@ -892,14 +966,17 @@ class AquaVisionPredictionModel:
 
         from sqlalchemy import text as sql_text
 
+        from infrastructure.thresholds.engine import official_observation_sql
+
         rows = self.session.execute(
-            sql_text("""
+            sql_text(f"""
                 SELECT observed_at,
                        COALESCE(discharge_cusecs, outflow_cusecs, inflow_cusecs) AS flow_cusecs
                 FROM aquavision.water_observations
                 WHERE asset_id = :aid
                   AND COALESCE(discharge_cusecs, outflow_cusecs, inflow_cusecs) IS NOT NULL
                   AND COALESCE(discharge_cusecs, outflow_cusecs, inflow_cusecs) > 0
+                  AND {official_observation_sql()}
                 ORDER BY observed_at DESC
                 LIMIT 14
             """),
@@ -949,6 +1026,7 @@ class AquaVisionPredictionModel:
         ml_predictions: Dict,
         upstream_discharge: Optional[float],
         confidence: Optional[float] = None,
+        gate_method: Optional[str] = None,
     ) -> LeadTimeForecast:
         """Build complete forecast for a single lead time."""
 
@@ -999,19 +1077,19 @@ class AquaVisionPredictionModel:
         # Get discharge trend for this asset (daily % change over last 7 days)
         discharge_trend_pct = self._get_discharge_trend(asset_id)
 
+        # Skill gate chose persistence: today's official flow is the forecast
+        if gate_method == "persistence" and _flow_baseline(current_obs, None) > 0:
+            predicted_cusecs = _flow_baseline(current_obs, None)
+            ci_factor = 0.10 + 0.02 * lead_time
+            lower_cusecs = predicted_cusecs * (1 - ci_factor)
+            upper_cusecs = predicted_cusecs * (1 + ci_factor)
+            ci_method = "persistence_band"
         # For physics routing assets, project upstream discharge with trend
-        if upstream_discharge and upstream_discharge > 0:
-            # Project upstream discharge forward using trend
-            if discharge_trend_pct is not None and current_discharge > 0:
-                # Dampened projection: short-term = full trend, long-term dampened
-                # 3-day: 60% of daily trend, 7-day: 25%, 14-day: 12%
-                dampening = {3: 0.6, 7: 0.25, 14: 0.12}.get(lead_time, 0.2)
-                effective_daily = discharge_trend_pct * dampening
-                total_change = effective_daily * lead_time
-                total_change = max(-40, min(40, total_change))
-                predicted_cusecs = upstream_discharge * (1 + total_change / 100)
-            else:
-                predicted_cusecs = upstream_discharge
+        elif upstream_discharge and upstream_discharge > 0:
+            # Dampened projection (3-day: 60% of daily trend, 7-day: 25%, 14-day: 12%)
+            from ml.skill_gate import route_projection
+            trend = discharge_trend_pct if current_discharge > 0 else None
+            predicted_cusecs = route_projection(upstream_discharge, trend, lead_time)
 
             # CI widens with lead time: ±10% at 3d, ±15% at 7d, ±22% at 14d
             ci_factor = 0.10 + 0.02 * lead_time
@@ -1092,8 +1170,9 @@ class AquaVisionPredictionModel:
         """Generate alerts based on forecast."""
         alerts = []
 
-        # Water stress alert
-        if forecast.water_stress.value <= 40:
+        # Water stress alert. "No Data" uses value 0 as an unscored sentinel,
+        # not a severe WAI, so it must not raise an alert.
+        if forecast.water_stress.category != "No Data" and forecast.water_stress.value <= 40:
             alerts.append({
                 "level": "CRITICAL",
                 "type": "WATER_STRESS",
@@ -1103,7 +1182,7 @@ class AquaVisionPredictionModel:
                 "lead_time": f"{lead_time}_day",
                 "timestamp": datetime.utcnow().isoformat(),
             })
-        elif forecast.water_stress.value <= 60:
+        elif forecast.water_stress.category != "No Data" and forecast.water_stress.value <= 60:
             alerts.append({
                 "level": "WARNING",
                 "type": "WATER_STRESS",

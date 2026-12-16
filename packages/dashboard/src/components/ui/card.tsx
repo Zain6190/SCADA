@@ -47,7 +47,7 @@ export function CardHeader({
           </div>
         )}
         <div>
-          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          <h3 className="text-base font-semibold text-ink">{title}</h3>
           {subtitle && <p className="mt-0.5 text-caption text-ink-subtle">{subtitle}</p>}
         </div>
       </div>

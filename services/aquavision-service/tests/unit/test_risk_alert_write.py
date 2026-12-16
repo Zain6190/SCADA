@@ -121,23 +121,23 @@ def test_write_alerts_resolves_stale_current_week_and_supersedes_rule(monkeypatc
     r1 = by_key[(1, "2026-09-01", "WAI_SEVERE", rule)]
     assert r1[4] == "New" and r1[5] == 31.0 and r1[3] == rule
 
-    assert by_key[(3, "2026-09-01", "WAI_SEVERE", rule)][4] == "RESOLVED"
-    assert by_key[(7, "2026-08-01", "HIGH_ET", rule)][4] == "RESOLVED"
+    assert by_key[(3, "2026-09-01", "WAI_SEVERE", rule)][4] == "Resolved"
+    assert by_key[(7, "2026-08-01", "HIGH_ET", rule)][4] == "Resolved"
 
     r4 = by_key[(4, "2026-08-01", "HIGH_ET", rule)]
     assert r4[4] == "New", "condition persists -> previous-period episode stays open"
 
     r9_old = by_key[(9, "2026-09-01", "RAINFALL_DEFICIT", "risk-v0.9")]
-    assert r9_old[4] == "RESOLVED" and "superseded" in r9_old[6]
+    assert r9_old[4] == "Resolved" and "superseded" in r9_old[6]
     r9_new = by_key[(9, "2026-09-01", "RAINFALL_DEFICIT", rule)]
     assert r9_new[4] == "New"
 
     assert by_key[(11, "2026-09-01", "HIGH_ET", "risk-v0.9")][4] == "New"
 
     r13 = by_key[(13, "2026-09-01", "WAI_SEVERE", None)]
-    assert r13[4] == "RESOLVED" and "condition cleared" in r13[6]
+    assert r13[4] == "Resolved" and "condition cleared" in r13[6]
 
-    active_keys = [(r[0], r[1], r[2]) for r in rows if r[4] != "RESOLVED"]
+    active_keys = [(r[0], r[1], r[2]) for r in rows if r[4] != "Resolved"]
     assert len(active_keys) == len(set(active_keys)), "no duplicate active alerts"
 
 

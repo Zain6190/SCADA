@@ -59,6 +59,17 @@ function fmtDuration(seconds: number | null | undefined): string {
 
 const SUMMARY_ORDER = ['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'RUNNING', 'SKIPPED', 'CANCELLED']
 
+// Older runs stored tenacity's wrapper text ("RetryError[<Future ...
+// HTTPStatusError>]"). Show what it meant; the full text stays in the tooltip.
+function friendlyError(message?: string | null): string {
+  if (!message) return '—'
+  if (/RetryError/.test(message) && /HTTPStatusError/.test(message)) {
+    return 'Source returned an HTTP error after retries (bulletin not published / not hosted)'
+  }
+  if (/not found|may not be published/i.test(message)) return 'Bulletin not published yet'
+  return message
+}
+
 export default function PipelinesPage() {
   const healthQuery = usePipelineHealth()
   const health = healthQuery.data
@@ -291,7 +302,7 @@ export default function PipelinesPage() {
                             <td className="py-2.5 pr-4 text-ink-muted">{fmtDuration(run.duration_seconds)}</td>
                             <td className="py-2.5 pr-4 font-mono text-xs text-ink-subtle">{run.run_id}</td>
                             <td className="max-w-[24ch] truncate py-2.5 text-ink-muted" title={run.error_message ?? ''}>
-                              {run.error_message ?? '—'}
+                              {friendlyError(run.error_message)}
                             </td>
                           </tr>
                         ))}

@@ -47,10 +47,11 @@ const ndviMean = REGIONS.reduce((s, r) => s + r.ndvi, 0) / REGIONS.length
 const stressed = REGIONS.filter((r) => r.severity !== 'Normal').length
 
 const TOOLTIP_STYLE = {
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
+  backgroundColor: 'rgb(var(--chart-tooltip-bg))',
+  border: '1px solid rgb(var(--chart-tooltip-border))',
   borderRadius: 12,
-  color: '#e2e8f0',
+  color: 'rgb(var(--chart-tooltip-fg))',
+  fontSize: 12,
 }
 
 export default function CropOverviewPage() {
@@ -111,10 +112,10 @@ export default function CropOverviewPage() {
           <CardBody>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={{ stroke: '#1e293b' }} tickLine={false} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip cursor={{ fill: 'rgba(30,41,59,0.4)' }} contentStyle={TOOLTIP_STYLE} labelStyle={{ color: '#94a3b8' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" vertical={false} />
+                <XAxis dataKey="name" tick={{ fill: 'rgb(var(--chart-axis))', fontSize: 12 }} axisLine={{ stroke: 'rgb(var(--chart-grid))' }} tickLine={false} />
+                <YAxis tick={{ fill: 'rgb(var(--chart-axis))', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip cursor={{ fill: 'rgb(var(--chart-axis) / 0.08)' }} contentStyle={TOOLTIP_STYLE} labelStyle={{ color: 'rgb(var(--chart-axis))' }} />
                 <Bar dataKey="yield" fill="#34d399" radius={[6, 6, 0, 0]} maxBarSize={56} />
               </BarChart>
             </ResponsiveContainer>

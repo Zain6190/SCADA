@@ -15,7 +15,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
-from sqlalchemy import select, desc, and_, func
+from sqlalchemy import select, desc, and_, func, text
 from sqlalchemy.orm import Session
 
 from infrastructure.audit import write_audit
@@ -30,6 +30,7 @@ from infrastructure.alerts import workflow as alert_workflow
 from infrastructure.thresholds.engine import NON_OFFICIAL_AUTHORITIES, official_observation_clause
 from infrastructure.thresholds.flood_class import classify_flood
 from infrastructure.auth.jwt import get_current_user
+from infrastructure.auth.rbac import require_permissions
 
 router = APIRouter()
 
@@ -534,16 +535,83 @@ def get_asset_readings(
     ]
 
 
+class AssetNoteInput(BaseModel):
+    note: str
+
+
+def _note_row(row) -> dict:
+    return {
+        "id": row["id"],
+        "asset_id": row["asset_id"],
+        "note": row["note"],
+        "created_by_user_id": row["created_by_user_id"],
+        "created_by_name": row.get("created_by_name"),
+        "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+    }
+
+
 @router.get("/operational/assets/{asset_id}/notes")
-def get_asset_notes(asset_id: int):
-    """Get operational notes for an asset (placeholder)."""
-    return []
+def get_asset_notes(
+    asset_id: int,
+    limit: int = Query(50, ge=1, le=200),
+    _auth: dict = Depends(require_permissions("AQUAVISION_READ")),
+    session: Session = Depends(get_session),
+):
+    """Operator logbook for a water asset, newest first."""
+    if session.get(WaterAsset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    rows = session.execute(
+        text("""
+            SELECT n.id, n.asset_id, n.note, n.created_by_user_id, n.created_at,
+                   u.name AS created_by_name
+            FROM aquavision.water_asset_notes n
+            LEFT JOIN shared.users u ON u.id = n.created_by_user_id
+            WHERE n.asset_id = :aid
+            ORDER BY n.created_at DESC
+            LIMIT :lim
+        """),
+        {"aid": asset_id, "lim": limit},
+    ).mappings().all()
+    return [_note_row(r) for r in rows]
 
 
-@router.post("/operational/assets/{asset_id}/notes")
-def create_asset_note(asset_id: int, note: dict = None):
-    """Create an operational note for an asset (placeholder)."""
-    return {"status": "created", "note": note}
+@router.post("/operational/assets/{asset_id}/notes", status_code=201)
+def create_asset_note(
+    asset_id: int,
+    payload: AssetNoteInput,
+    request: Request,
+    auth: dict = Depends(require_permissions("AQUAVISION_ADD_NOTE")),
+    session: Session = Depends(get_session),
+):
+    """Append an entry to a water asset's operator logbook (audited)."""
+    text_value = (payload.note or "").strip()
+    if not text_value:
+        raise HTTPException(status_code=422, detail="Note cannot be empty")
+    if len(text_value) > 2000:
+        raise HTTPException(status_code=422, detail="Note is limited to 2000 characters")
+    if session.get(WaterAsset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    row = session.execute(
+        text("""
+            INSERT INTO aquavision.water_asset_notes (asset_id, note, created_by_user_id)
+            VALUES (:aid, :note, :uid)
+            RETURNING id, asset_id, note, created_by_user_id, created_at
+        """),
+        {"aid": asset_id, "note": text_value, "uid": auth["user_id"]},
+    ).mappings().one()
+    session.commit()
+    write_audit(
+        action="ASSET_NOTE_ADDED",
+        module="aquavision",
+        user_id=auth["user_id"],
+        resource_type="water_asset",
+        resource_id=str(asset_id),
+        details={"note_id": row["id"], "length": len(text_value)},
+        result="success",
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    return _note_row(row)
 
 
 # ─── ALERTS ─────────────────────────────────────────────────────────────────

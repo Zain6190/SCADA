@@ -115,6 +115,8 @@ Auth / admin (all under `/auth`):
 - `GET/POST/PATCH /auth/operators*` - supervisor delegation (MANAGE_OPERATORS)
 
 Water domain (`/water/*`):
+- `GET /water/surface-water` - Weekly surface-water extent + WAI drought context
+- `GET /water/indicators` - Weekly regional WAI indicator rows
 - `GET /water/operational/assets` - List water assets
 - `GET /water/operational/assets/{id}` - Asset detail
 - `GET /water/operational/alerts` - List alerts

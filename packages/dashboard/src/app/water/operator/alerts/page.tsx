@@ -21,6 +21,7 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; border: string; 
   INVESTIGATING: { bg: 'bg-warn-soft', text: 'text-warn', border: 'border-warn/25', tone: 'amber' },
   ESCALATED: { bg: 'bg-brand-soft', text: 'text-brand', border: 'border-brand/25', tone: 'violet' },
   RESOLVED: { bg: 'bg-ok-soft', text: 'text-ok', border: 'border-ok/25', tone: 'emerald' },
+  AUTO_RESOLVED: { bg: 'bg-ok-soft', text: 'text-ok', border: 'border-ok/25', tone: 'emerald' },
   FALSE_OR_INVALID_DATA: { bg: 'bg-surface-sunken', text: 'text-ink-muted', border: 'border-line-strong', tone: 'slate' },
 }
 
@@ -30,8 +31,11 @@ const STATUS_LABELS: Record<string, string> = {
   INVESTIGATING: 'Investigating',
   ESCALATED: 'Escalated',
   RESOLVED: 'Resolved',
+  AUTO_RESOLVED: 'Auto-resolved',
   FALSE_OR_INVALID_DATA: 'Invalid',
 }
+
+const CLOSED_STATUSES = new Set(['RESOLVED', 'AUTO_RESOLVED', 'FALSE_OR_INVALID_DATA'])
 
 const SEVERITY_BORDER: Record<string, string> = {
   CRITICAL: 'border-l-sev-critical',
@@ -54,7 +58,10 @@ export default function OperatorAlertsPage() {
 
   const [alerts, setAlerts] = useState<OperationalAlert[]>([])
   const [loading, setLoading] = useState(true)
-  const [statusFilter, setStatusFilter] = useState('')
+  // Default to the working queue: resolved / auto-resolved history is hidden
+  // unless asked for, so operators see what still needs action.
+  const [statusFilter, setStatusFilter] = useState('OPEN')
+  const [hiddenResolved, setHiddenResolved] = useState(0)
   const [severityFilter, setSeverityFilter] = useState('')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [issueFor, setIssueFor] = useState<OperationalAlert | null>(null)
@@ -64,10 +71,21 @@ export default function OperatorAlertsPage() {
   const [error, setError] = useState<string | null>(null)
 
   const loadAlerts = () => {
-    const params: any = { limit: 100 }
-    if (statusFilter) params.status = statusFilter
+    const params: any = { limit: 200 }
+    if (statusFilter && statusFilter !== 'OPEN') params.status = statusFilter
     if (severityFilter) params.severity = severityFilter
-    waterApi.getOperationalAlerts(params).then(setAlerts).finally(() => setLoading(false))
+    waterApi.getOperationalAlerts(params)
+      .then((rows) => {
+        if (statusFilter === 'OPEN') {
+          const open = rows.filter((a) => !CLOSED_STATUSES.has(a.status))
+          setHiddenResolved(rows.length - open.length)
+          setAlerts(open)
+        } else {
+          setHiddenResolved(0)
+          setAlerts(rows)
+        }
+      })
+      .finally(() => setLoading(false))
   }
 
   useEffect(() => { loadAlerts() }, [statusFilter, severityFilter])
@@ -138,12 +156,14 @@ export default function OperatorAlertsPage() {
                   onChange={e => setStatusFilter(e.target.value)}
                   className="rounded-xl border border-line-strong bg-surface-alt px-4 py-2.5 text-sm text-ink-muted focus:border-brand/25 focus:outline-none"
                 >
-                  <option value="">All Status</option>
+                  <option value="OPEN">Open (needs action)</option>
+                  <option value="">All, including resolved</option>
                   <option value="NEW">New</option>
                   <option value="ACKNOWLEDGED">Acknowledged</option>
                   <option value="INVESTIGATING">Investigating</option>
                   <option value="ESCALATED">Escalated</option>
                   <option value="RESOLVED">Resolved</option>
+                  <option value="AUTO_RESOLVED">Auto-resolved</option>
                 </select>
               </div>
               <div>
@@ -162,11 +182,22 @@ export default function OperatorAlertsPage() {
             </div>
 
             <p className="text-xs text-ink-subtle">
-              <span className="font-semibold text-ink-muted">{alerts.length}</span> alert{alerts.length !== 1 ? 's' : ''}
+              <span className="font-semibold text-ink-muted">{alerts.length}</span> {statusFilter === 'OPEN' ? 'open ' : ''}alert{alerts.length !== 1 ? 's' : ''}
+              {hiddenResolved > 0 && (
+                <>
+                  {' · '}
+                  <button type="button" className="text-brand hover:underline" onClick={() => setStatusFilter('')}>
+                    show {hiddenResolved} resolved
+                  </button>
+                </>
+              )}
             </p>
 
             {alerts.length === 0 ? (
-              <EmptyState title="No alerts found" message="All systems operating normally" />
+              <EmptyState
+                title={statusFilter === 'OPEN' ? 'No open alerts' : 'No alerts found'}
+                message={statusFilter === 'OPEN' ? 'Nothing needs action right now.' : 'No alerts match these filters.'}
+              />
             ) : (
               <div className="space-y-3">
                 {alerts.map(alert => {

@@ -31,7 +31,7 @@ from infrastructure.db.models import (
 )
 from presentation.http.routers import ot
 
-GUARDED_POSTS = ("/ot/tick", "/ot/anchor", "/ot/hmi/setpoint", "/ot/hmi/fault")
+GUARDED_POSTS = ("/ot/tick", "/ot/anchor", "/ot/hmi/setpoint", "/ot/hmi/fault", "/ot/replay/rewind")
 READ_GETS = ("/ot/devices", "/ot/tags", "/ot/commands", "/ot/process-view", "/ot/status")
 
 PERMISSIONS = {
@@ -59,6 +59,7 @@ REQUEST_BODY = {
     "/ot/anchor": None,
     "/ot/hmi/setpoint": {"asset_id": 1, "value": 50},
     "/ot/hmi/fault": {"asset_id": 1, "kind": "comms_down"},
+    "/ot/replay/rewind": None,
 }
 
 

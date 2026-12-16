@@ -30,6 +30,7 @@ Safeguards:
 Stages (each is idempotent - upserts, so re-runs never duplicate rows):
 
     [optional] gee_fetch            refresh Data/raw/region_features.csv from GEE
+    [optional] fetch_fallbacks      labelled IMERG rainfall / MOD16A2 ET for gaps
     sync_indicators                 real WAI indicators -> water_indicators_weekly
     fetch_surface_water             Sentinel-2 NDWI fetch -> surface_water.csv
     sync_surface_water              NDWI/MNDWI water area -> surface_water_weekly
@@ -39,8 +40,10 @@ Stages (each is idempotent - upserts, so re-runs never duplicate rows):
     run_risk_alerts                 MODEL alerts       -> water_alerts
     [optional] validate_preds       score forecasts against closed actuals
 
-gee_fetch and validate_preds are optional: fetch needs GEE credentials/network
-(SKIPPED otherwise), validation needs a closed forecast period (no-op until then).
+gee_fetch, fetch_fallbacks and validate_preds are optional: fetch needs GEE
+credentials/network (SKIPPED otherwise), validation needs a closed forecast
+period (no-op until then). Fallback fetch only fills labelled IMERG/MOD16A2
+display values when primary CHIRPS/ERA5 is missing.
 
 Usage (run from services/ml-pipeline):
     python -m scripts.run_pipeline                    # core stages, no fetch
@@ -456,6 +459,17 @@ def main() -> None:
                         warnings.append(
                             "fetch_smap failed; soil-moisture columns missing from CSV")
                     stage_results.append(smap)
+
+                    fallback = run_stage(
+                        run_pk, run_id, "fetch_fallbacks",
+                        module="gee.fetch_fallbacks",
+                        env_extra={"FALLBACK_RECENT": "1"},
+                    )
+                    if fallback["status"] != "SUCCESS":
+                        fallback["error_count"] = 0
+                        warnings.append(
+                            "fetch_fallbacks failed; primary indicators still published")
+                    stage_results.append(fallback)
                 continue
 
             if stage == "fetch_surface_water":

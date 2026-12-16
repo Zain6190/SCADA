@@ -15,13 +15,13 @@
 
 ## 2. Navigation map
 
-Defined in `src/lib/navigation.ts` (`:51` portal; water module `:58-74`;
+Defined in `src/lib/navigation.ts` (`:51` portal; water module `:58-76`;
 crop `:82-84`; geo `:92-94`; system `:102-107`; admin `:115-121`).
 
 | Group | Pages (URL) |
 |-------|-------------|
 | Operational | `/water/command-center`, `/water/operator`, `/water/operator/assets`, `/water/operator/alerts`, `/water/operator/tasks`, `/water/stress-alerts`, `/water/sensors`, `/water/ot` |
-| Analysis | `/water` (overview), `/water/analyst`, `/water/indicators`, `/water/regions`, `/water/predictions`, `/water/anomalies`, `/water/ffd` |
+| Analysis | `/water` (overview), `/water/analyst`, `/water/indicators`, `/water/surface-water`, `/water/regions`, `/water/predictions`, `/water/anomalies`, `/water/ffd` |
 | Maps | `/water/map` (live), `/water/flood-map` |
 | Admin | `/admin`, `/admin/pipelines`, `/admin/alerts`, `/admin/assets`, `/admin/validation`, `/admin/registry`, `/admin/impact` |
 | System | `/reports`, `/system`, `/system/audit`, `/system/team`, `/system/users`, `/system/access-requests` |
@@ -38,6 +38,7 @@ Unauthenticated visits are redirected to `/login` (`AuthContext.tsx:27`).
 | Anomalies (asset tab) | `src/app/water/anomalies/asset-tab.tsx` | scored series — flagged points coloured by isolation score + threshold band |
 | Anomalies (regional tab) | `src/app/water/anomalies/regional-tab.tsx` | rainfall/ET anomaly bars per week |
 | Indicators | `src/app/water/indicators/page.tsx` | WAI trend + SPI/sm bars |
+| Surface Water & Drought | `src/app/water/surface-water/page.tsx`, `src/features/water/surface-water-panels.tsx` | national extent AreaChart, WAI severity distribution, province ranking, district table |
 | Asset detail | `src/app/water/operator/assets/[id]/client.tsx` | operational time-series |
 | Crop module | `src/app/crop/{page,regions/page,historical/page}.tsx` | yield bars, regional comparison, historical series |
 | Geo module | `src/app/geo/{page,regions/page,ndvi/page}.tsx` | NDVI index lines, regional index |
@@ -51,6 +52,7 @@ Maps (Leaflet, not Recharts): `src/features/water/water-map-dynamic.tsx` (live m
 | Pattern | Where | Notes |
 |---------|-------|-------|
 | KPI aggregation | `GET /water/overview` → overview page | single round-trip, server-side joins |
+| Surface-water trend | `GET /water/surface-water` → Surface Water & Drought page | latest complete province-only total, partial current week excluded from WoW, WAI context, district detail |
 | Asset drill-down | `GET /water/operational/assets/{id}/observations?days=7` | charts bound to `days` selector |
 | Model outputs | `GET /water/ml/predictions/{id}` (v1), `/water/v2/predict/{id}` (v2 tabs) | latency ~4.6 s / ~10 s first call — skeleton loaders shown |
 | Anomaly summary/history | `/water/ml/anomalies/summary`, `.../{id}/history` | fingerprint cache keeps summary ~1.5 s |
@@ -61,13 +63,14 @@ Maps (Leaflet, not Recharts): `src/features/water/water-map-dynamic.tsx` (live m
 
 1. `http://localhost:3000/login` → `admin` / `admin123`.
 2. **Overview** (`/water`) — KPI cards + area/bar charts (what, at a glance).
-3. **Indicators** (`/water/indicators`) — WAI trend and severity bands (`05-metrics-formulas.md`).
-4. **Predictions** (`/water/predictions`) — switch v1/v2 tabs to show the model revision.
-5. **Anomalies** (`/water/anomalies`) — asset tab with isolation scores; regional tab with
+3. **Surface Water & Drought** (`/water/surface-water`) — weekly extent trend with partial current week marked, WAI distribution, province/district rows.
+4. **Indicators** (`/water/indicators`) — WAI trend and severity bands (`05-metrics-formulas.md`).
+5. **Predictions** (`/water/predictions`) — switch v1/v2 tabs to show the model revision.
+6. **Anomalies** (`/water/anomalies`) — asset tab with isolation scores; regional tab with
    rainfall/ET anomalies feeding stress alerts.
-6. **Flood Map** (`/water/flood-map`) — district classification; then **Soft OT**
+7. **Flood Map** (`/water/flood-map`) — district classification; then **Soft OT**
    (`/water/ot`) — inject `inflow_surge`, watch the flood map repaint in scenario mode.
-7. **Alerts** (`/water/stress-alerts`, `/water/alerts`) — ack flow with timeline.
+8. **Alerts** (`/water/stress-alerts`, `/water/alerts`) — ack flow with timeline.
 
 ## 6. Verification
 

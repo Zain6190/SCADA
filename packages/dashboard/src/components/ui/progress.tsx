@@ -50,7 +50,7 @@ export function Gauge({
     <div className="flex flex-col items-center">
       <div className="relative h-28 w-28">
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-          <circle cx="50" cy="50" r="44" fill="none" stroke="rgb(231 234 239)" strokeWidth="8" />
+          <circle cx="50" cy="50" r="44" fill="none" stroke="rgb(var(--line))" strokeWidth="8" />
           <circle
             cx="50"
             cy="50"

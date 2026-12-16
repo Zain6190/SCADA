@@ -37,11 +37,17 @@ import type { PredictionVM } from '@/features/water/types'
 import { fmtDate, fmtNumber } from '@/lib/format'
 
 const AQUA = 'bg-brand-soft text-brand'
-const GRID = '#e2e8f0'
-const AXIS = '#64748b'
+const GRID = 'rgb(var(--chart-grid))'
+const AXIS = 'rgb(var(--chart-axis))'
 const TOOLTIP_STYLE = {
-  contentStyle: { background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 },
-  labelStyle: { color: '#94a3b8' },
+  contentStyle: {
+    background: 'rgb(var(--chart-tooltip-bg))',
+    border: '1px solid rgb(var(--chart-tooltip-border))',
+    borderRadius: 8,
+    fontSize: 12,
+    color: 'rgb(var(--chart-tooltip-fg))',
+  },
+  labelStyle: { color: 'rgb(var(--chart-tooltip-fg))' },
 }
 
 export function WaiTrendCard() {
@@ -114,8 +120,8 @@ export function WaiTrendCard() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                <XAxis dataKey="week" tickFormatter={(v: string) => v.slice(2)} tick={{ fontSize: 9, fill: AXIS }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 9, fill: AXIS }} width={28} />
+                <XAxis dataKey="week" tickFormatter={(v: string) => v.slice(2)} tick={{ fontSize: 12, fill: AXIS }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: AXIS }} width={28} />
                 <RTooltip {...TOOLTIP_STYLE} formatter={(v: any) => [`${v} / 100`, 'Mean WAI']} />
                 <Area
                   type="monotone"
@@ -204,15 +210,15 @@ export function DailyObservationsCard() {
               {hasLevel ? (
                 <LineChart data={points} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                  <XAxis dataKey="day" tick={{ fontSize: 9, fill: AXIS }} />
-                  <YAxis tick={{ fontSize: 9, fill: AXIS }} width={36} />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: AXIS }} />
+                  <YAxis tick={{ fontSize: 12, fill: AXIS }} width={36} />
                   <RTooltip {...TOOLTIP_STYLE} formatter={(v: any, name: any) => [fmtNumber(v), name]} />
                   {asset?.warning_level_ft != null && (
                     <ReferenceLine
                       y={asset.warning_level_ft}
                       stroke="#d97706"
                       strokeDasharray="4 4"
-                      label={{ value: 'Warning', fontSize: 9, fill: '#d97706', position: 'insideRight' }}
+                      label={{ value: 'Warning', fontSize: 12, fill: '#d97706', position: 'insideRight' }}
                     />
                   )}
                   {asset?.danger_level_ft != null && (
@@ -220,7 +226,7 @@ export function DailyObservationsCard() {
                       y={asset.danger_level_ft}
                       stroke="#dc2626"
                       strokeDasharray="4 4"
-                      label={{ value: 'Danger', fontSize: 9, fill: '#dc2626', position: 'insideRight' }}
+                      label={{ value: 'Danger', fontSize: 12, fill: '#dc2626', position: 'insideRight' }}
                     />
                   )}
                   <Line type="monotone" dataKey="level" stroke="#38bdf8" strokeWidth={2} dot={false} name="Level (ft)" />
@@ -228,8 +234,8 @@ export function DailyObservationsCard() {
               ) : hasFlow ? (
                 <LineChart data={points} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                  <XAxis dataKey="day" tick={{ fontSize: 9, fill: AXIS }} />
-                  <YAxis tick={{ fontSize: 9, fill: AXIS }} width={44} />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: AXIS }} />
+                  <YAxis tick={{ fontSize: 12, fill: AXIS }} width={44} />
                   <RTooltip {...TOOLTIP_STYLE} formatter={(v: any, name: any) => [fmtNumber(v), name]} />
                   <Line type="monotone" dataKey="inflow" stroke="#38bdf8" strokeWidth={2} dot={false} name="Inflow (cusecs)" />
                   <Line type="monotone" dataKey="outflow" stroke="#34d399" strokeWidth={2} dot={false} name="Outflow (cusecs)" />
@@ -237,8 +243,8 @@ export function DailyObservationsCard() {
               ) : (
                 <LineChart data={points} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
-                  <XAxis dataKey="day" tick={{ fontSize: 9, fill: AXIS }} />
-                  <YAxis tick={{ fontSize: 9, fill: AXIS }} width={44} />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: AXIS }} />
+                  <YAxis tick={{ fontSize: 12, fill: AXIS }} width={44} />
                   <RTooltip {...TOOLTIP_STYLE} formatter={(v: any, name: any) => [fmtNumber(v), name]} />
                   <Line type="monotone" dataKey="discharge" stroke="#38bdf8" strokeWidth={2} dot={false} name="Discharge (cusecs)" />
                 </LineChart>
@@ -270,8 +276,8 @@ export function ForecastSeverityBars({ predictions }: { predictions: PredictionV
     <div className="h-24">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
-          <XAxis dataKey="severity" tick={{ fontSize: 9, fill: AXIS }} />
-          <YAxis allowDecimals={false} tick={{ fontSize: 9, fill: AXIS }} width={24} />
+          <XAxis dataKey="severity" tick={{ fontSize: 12, fill: AXIS }} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: AXIS }} width={24} />
           <RTooltip {...TOOLTIP_STYLE} cursor={{ fill: 'rgba(148,163,184,0.08)' }} />
           <Bar dataKey="count" name="Regions" radius={[4, 4, 0, 0]}>
             {data.map((d) => (

@@ -3,10 +3,15 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Activity, TrendingUp, TrendingDown, RefreshCw, LineChart as LineIcon, Table2 } from 'lucide-react'
+import {
+  Activity, TrendingUp, TrendingDown, RefreshCw, LineChart as LineIcon, Table2,
+  ShieldCheck, ShieldAlert, ShieldQuestion, CheckCircle2, AlertTriangle, XCircle,
+  Database, Clock, Target, ArrowLeftRight,
+} from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
+import { Badge, type BadgeTone } from '@/components/ui/badge'
 import { useQuery } from '@tanstack/react-query'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
@@ -14,7 +19,12 @@ import {
   LineChart, Line,
 } from 'recharts'
 import { waterApi } from '@/features/water/api'
-import type { AssetWeeklySummary, WaterIndicator, WaterPrediction, Region } from '@/features/water/types'
+import { useWaiThresholds } from '@/features/water/hooks'
+import type {
+  AssetWeeklySummary, WaterIndicator, WaterPrediction, Region,
+  WaiCheckStatus, WaiCrossCheckStatus, WaiTodayResponse, WaiThresholdsResponse,
+  WaiValidationResponse, WaiVerdict,
+} from '@/features/water/types'
 import { fmtNumber } from '@/lib/format'
 
 const REFRESH_MS = 60_000
@@ -45,13 +55,15 @@ const SEVERITY_RANK: Record<string, number> = { Critical: 0, Severe: 1, Stressed
 const ACTUAL_COLOR = '#38bdf8'
 const PREDICTED_COLOR = '#fbbf24'
 
-// Mirrors domain/water_classifier.py: classify_severity (low score == high stress).
-function severityFromWai(wai: number | null): string | null {
-  if (wai == null) return null
-  if (wai < 25) return 'Critical'
-  if (wai < 40) return 'Severe'
-  if (wai < 55) return 'Stressed'
-  if (wai < 70) return 'Moderate'
+function severityFromWai(
+  wai: number | null,
+  thresholds: WaiThresholdsResponse | undefined,
+): string | null {
+  if (wai == null || !thresholds) return null
+  if (wai < thresholds.wai_critical_min) return 'Critical'
+  if (wai < thresholds.wai_severe_min) return 'Severe'
+  if (wai < thresholds.wai_stressed_min) return 'Stressed'
+  if (wai < thresholds.wai_moderate_min) return 'Moderate'
   return 'Normal'
 }
 
@@ -150,16 +162,16 @@ function RegionChart({ region }: { region: RegionAggregate }) {
               <stop offset="95%" stopColor="#34d399" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-          <XAxis dataKey="week" tick={{ fontSize: 9, fill: '#64748b' }} />
-          <YAxis tick={{ fontSize: 9, fill: '#64748b' }} />
+          <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+          <XAxis dataKey="week" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
+          <YAxis tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
           <RTooltip
-            contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 }}
-            labelStyle={{ color: '#94a3b8' }}
+            contentStyle={{ background: 'rgb(var(--chart-tooltip-bg))', border: '1px solid rgb(var(--chart-tooltip-border))', borderRadius: 8, fontSize: 12 }}
+            labelStyle={{ color: 'rgb(var(--chart-axis))' }}
             labelFormatter={(label: string) => `week ${label} → ${weekEnd(label)}`}
             formatter={(v: any) => fmtNumber(v)}
           />
-          <Legend wrapperStyle={{ fontSize: 10 }} />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
           <Area type="monotone" dataKey="inflow" stroke="#38bdf8" strokeWidth={1.5} fill={`url(#inflow-${region.province})`} name="Avg Inflow" />
           <Area type="monotone" dataKey="outflow" stroke="#34d399" strokeWidth={1.5} fill={`url(#outflow-${region.province})`} name="Avg Outflow" />
         </AreaChart>
@@ -210,7 +222,13 @@ function OriginBadge({ origin }: { origin: string }) {
 
 // ─── WAI: national summary ─────────────────────────────────────────────────
 
-function NationalWaiCard({ rows, week }: { rows: WaterIndicator[]; week: string }) {
+function NationalWaiCard({
+  rows, week, thresholds,
+}: {
+  rows: WaterIndicator[]
+  week: string
+  thresholds?: WaiThresholdsResponse
+}) {
   const scored = rows.filter(r => r.wai_score != null)
   const avg = scored.length ? scored.reduce((s, r) => s + Number(r.wai_score), 0) / scored.length : null
   const sevCounts = new Map<string, number>()
@@ -220,7 +238,7 @@ function NationalWaiCard({ rows, week }: { rows: WaterIndicator[]; week: string 
   const severities = Array.from(sevCounts.entries()).sort(
     (a, b) => (SEVERITY_RANK[a[0]] ?? 9) - (SEVERITY_RANK[b[0]] ?? 9),
   )
-  const national = severityFromWai(avg)
+  const national = severityFromWai(avg, thresholds)
 
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
@@ -279,10 +297,11 @@ interface DetailRow {
 }
 
 function PredictedVsActualCard({
-  predictions, indicators,
+  predictions, indicators, thresholds,
 }: {
   predictions: WaterPrediction[]
   indicators: WaterIndicator[]
+  thresholds?: WaiThresholdsResponse
 }) {
   const [selected, setSelected] = useState<string>('national')
 
@@ -351,9 +370,9 @@ function PredictedVsActualCard({
         return {
           week: wk,
           predicted: avgPred,
-          predictedSeverity: severityFromWai(avgPred),
+          predictedSeverity: severityFromWai(avgPred, thresholds),
           actual: avgAct,
-          actualSeverity: severityFromWai(avgAct),
+          actualSeverity: severityFromWai(avgAct, thresholds),
           error: avgPred != null && avgAct != null ? Math.abs(avgAct - avgPred) : null,
           confidence: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null,
           n: wkRows.length,
@@ -370,7 +389,7 @@ function PredictedVsActualCard({
       confidence: p.confidence != null ? Number(p.confidence) : null,
       n: 1,
     })).sort((a, b) => b.week.localeCompare(a.week))
-  }, [rows, targetWeeks, selected])
+  }, [rows, targetWeeks, selected, thresholds])
 
   const modelVersions = useMemo(
     () => Array.from(new Set(rows.map(p => p.model_version))).join(', ') || '—',
@@ -403,15 +422,15 @@ function PredictedVsActualCard({
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-            <XAxis dataKey="week" tick={{ fontSize: 10, fill: '#64748b' }} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: '#64748b' }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+            <XAxis dataKey="week" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
+            <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
             <RTooltip
-              contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 }}
-              labelStyle={{ color: '#94a3b8' }}
+              contentStyle={{ background: 'rgb(var(--chart-tooltip-bg))', border: '1px solid rgb(var(--chart-tooltip-border))', borderRadius: 8, fontSize: 12 }}
+              labelStyle={{ color: 'rgb(var(--chart-axis))' }}
               formatter={(v: any, name: any) => [`${v}`, name === 'actual' ? 'Actual' : 'Predicted']}
             />
-            <Legend formatter={(v) => (v === 'actual' ? 'Actual' : 'Predicted')} wrapperStyle={{ fontSize: 11 }} />
+            <Legend formatter={(v) => (v === 'actual' ? 'Actual' : 'Predicted')} wrapperStyle={{ fontSize: 12 }} />
             <Line type="monotone" dataKey="actual" stroke={ACTUAL_COLOR} strokeWidth={2.5} dot={{ r: 3 }} name="actual" />
             <Line type="monotone" dataKey="predicted" stroke={PREDICTED_COLOR} strokeWidth={2} strokeDasharray="7 5" dot={{ r: 3 }} name="predicted" />
           </LineChart>
@@ -511,14 +530,307 @@ function UpcomingCard({ predictions }: { predictions: WaterPrediction[] }) {
           </div>
         </div>
         <div>
-          <div className="text-ink-subtle">Avg confidence</div>
-          <div className="font-mono text-ink">{upcoming.conf != null ? `${(upcoming.conf * 100).toFixed(1)}%` : '—'}</div>
+          <div className="text-ink-subtle">Model-reported confidence</div>
+          <div className="font-mono text-ink">{upcoming.conf != null ? `${(upcoming.conf * 100).toFixed(1)}%` : '-'}</div>
+          <div className="text-[9px] text-ink-subtle">not an empirical hit rate</div>
         </div>
         <div>
           <div className="text-ink-subtle">Regions covered</div>
           <div className="font-mono text-ink">{upcoming.n}</div>
         </div>
       </div>
+    </div>
+  )
+}
+
+// ─── WAI: trust & validation ───────────────────────────────────────────────
+
+const CROSS_TONE: Record<WaiCrossCheckStatus, BadgeTone> = {
+  VERIFIED: 'ok',
+  MISMATCH: 'crit',
+  NOT_COMPARABLE: 'warn',
+  NO_SOURCE: 'neutral',
+}
+
+const CROSS_CHIP: Record<WaiCrossCheckStatus, string> = {
+  VERIFIED: 'bg-ok-soft text-ok border-ok/25',
+  MISMATCH: 'bg-crit-soft text-crit border-crit/25',
+  NOT_COMPARABLE: 'bg-warn-soft text-warn border-warn/25',
+  NO_SOURCE: 'bg-surface-sunken text-ink-muted border-line-strong',
+}
+
+const RELIABILITY_TONE: Record<string, BadgeTone> = {
+  VALIDATED: 'ok',
+  TRACKING: 'info',
+  LOW_CONFIDENCE: 'warn',
+  UNRELIABLE: 'crit',
+  UNPROVEN: 'neutral',
+}
+
+const fmt = {
+  num: (v: number | null | undefined, digits = 1) => (v == null ? '—' : v.toFixed(digits)),
+  pct: (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`),
+  signed: (v: number | null | undefined) =>
+    v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}`,
+  day: (v: string | null | undefined) => (v ? v.slice(0, 10) : '—'),
+}
+
+function CheckIcon({ status }: { status: WaiCheckStatus }) {
+  if (status === 'pass') return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" />
+  if (status === 'fail') return <XCircle className="h-3.5 w-3.5 shrink-0 text-crit" />
+  return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />
+}
+
+function VerdictIcon({ verdict }: { verdict: WaiVerdict }) {
+  if (verdict === 'VERIFIED') return <ShieldCheck className="h-4 w-4 text-ok" />
+  if (verdict === 'MISMATCH') return <ShieldAlert className="h-4 w-4 text-crit" />
+  if (verdict === 'PROVISIONAL') return <ShieldAlert className="h-4 w-4 text-warn" />
+  return <ShieldQuestion className="h-4 w-4 text-ink-subtle" />
+}
+
+function WaiTrustPanel() {
+  const {
+    data: today,
+    isLoading: todayLoading,
+    error: todayError,
+  } = useQuery<WaiTodayResponse>({
+    queryKey: ['wai-today'],
+    queryFn: () => waterApi.getWaiToday(),
+    refetchInterval: REFRESH_MS,
+    retry: 1,
+  })
+
+  const { data: validation, isLoading: validationLoading } = useQuery<WaiValidationResponse>({
+    queryKey: ['wai-validation'],
+    queryFn: () => waterApi.getWaiValidation(),
+    refetchInterval: REFRESH_MS,
+    retry: 1,
+  })
+
+  if (todayLoading || validationLoading) {
+    return (
+      <div className="rounded-xl border border-line bg-surface p-4 text-[11px] text-ink-subtle">
+        Running independent WAI checks…
+      </div>
+    )
+  }
+
+  if (!today) {
+    return (
+      <div className="rounded-xl border border-line bg-surface p-4 text-[11px] text-ink-subtle">
+        WAI trust checks unavailable{todayError ? ' (service did not return a result)' : ''}.
+      </div>
+    )
+  }
+
+  const cross = today.cross_check
+  const provenance = today.provenance
+  const worst = validation?.regions?.[0]
+
+  return (
+    <div className="rounded-xl border border-line bg-surface p-4">
+      <div className="flex items-center gap-2 flex-wrap">
+        <VerdictIcon verdict={today.verdict} />
+        <h2 className="text-sm font-semibold text-ink">WAI trust &amp; validation</h2>
+        <Badge tone={today.verdict === 'MISMATCH' ? 'crit' : today.verdict === 'VERIFIED' ? 'ok' : today.verdict === 'PROVISIONAL' ? 'warn' : 'neutral'}>
+          {today.verdict_label}
+        </Badge>
+        <span className="ml-auto text-[11px] font-mono text-ink-subtle">
+          checked {today.as_of.slice(0, 19).replace('T', ' ')} UTC
+        </span>
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">{today.verdict_detail}</p>
+
+      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="rounded-lg border border-line bg-surface-alt p-3">
+          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+            <Target className="h-3.5 w-3.5" /> Published score
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-ink">{fmt.num(today.national_avg_wai)}</span>
+            <SeverityChip severity={today.national_severity} />
+          </div>
+          <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+            week {today.week_start_date} · {today.regions_monitored} regions
+          </div>
+          <div className="mt-1 text-[10px] text-ink-subtle">
+            {provenance.is_complete_period ? 'Complete period' : 'Partial period — rainfall/ET not finalized'}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-line bg-surface-alt p-3">
+          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+            <ArrowLeftRight className="h-3.5 w-3.5" /> Raw-source re-derivation
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            <Badge tone={CROSS_TONE[cross.status]}>{cross.status.replace(/_/g, ' ')}</Badge>
+          </div>
+          <div className="mt-1 text-[10px] font-mono text-ink-muted">
+            {cross.compared ? `${cross.matched}/${cross.compared} within ±${cross.tolerance}` : 'no comparable rows'}
+            {cross.max_abs_delta != null ? ` · max Δ ${cross.max_abs_delta.toFixed(2)}` : ''}
+          </div>
+          <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+            raw through {cross.source_latest_month ?? '—'} · last verified {today.last_verified_week ?? '—'}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-line bg-surface-alt p-3">
+          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+            <LineIcon className="h-3.5 w-3.5" /> Forecast accuracy
+          </div>
+          {validation ? (
+            <>
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-2xl font-bold text-ink">{fmt.num(validation.mae, 2)}</span>
+                <span className="text-[10px] text-ink-subtle">MAE</span>
+                <Badge tone={RELIABILITY_TONE[validation.reliability.tier] ?? 'neutral'}>
+                  {validation.reliability.label}
+                </Badge>
+              </div>
+              <div className="mt-1 text-[10px] font-mono text-ink-muted">
+                hit@10 <span className="font-semibold text-ink">{fmt.pct(validation.hit_rate_10)}</span> · MAPE {fmt.num(validation.mape, 1)}% · bias {fmt.signed(validation.bias)}
+              </div>
+              <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+                model-reported conf {fmt.pct(validation.mean_confidence)} · calibration gap {fmt.pct(validation.calibration_gap)}
+              </div>
+              {validation.severity_n > 0 && (
+                <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+                  severity exact {fmt.pct(validation.severity_accuracy)} · within-one {fmt.pct(validation.severity_within_one)} · {validation.severity_n} scored
+                </div>
+              )}
+              <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+                {validation.n_scored} scored · {validation.n_pending} pending · latest {validation.latest_scored_week ?? '—'}
+                {validation.band_coverage_80 != null
+                  ? ` · interval ${fmt.pct(validation.band_coverage_80)}`
+                  : ' · live interval coverage unavailable'}
+              </div>
+            </>
+          ) : (
+            <div className="mt-2 text-[10px] text-ink-subtle">No validation data available.</div>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-line bg-surface-alt p-3">
+          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+            <Database className="h-3.5 w-3.5" /> Provenance
+          </div>
+          <div className="mt-1 space-y-0.5 text-[10px] font-mono text-ink-muted">
+            <div>source {provenance.data_source_version ?? '—'}</div>
+            <div>model {provenance.wai_model_version ?? '—'}</div>
+            <div>provider {provenance.data_provider ?? '—'}</div>
+            <div>observed {fmt.day(provenance.source_observed_at)}</div>
+            <div>
+              snapshot {provenance.source_snapshot_sha256 ? `${provenance.source_snapshot_sha256.slice(0, 12)}…` : '—'}
+            </div>
+          </div>
+          {provenance.source_snapshot_matches === false && (
+            <div className="mt-1 text-[10px] font-semibold text-crit">
+              Source snapshot hash mismatch
+            </div>
+          )}
+          {provenance.source_snapshot_matches == null && (
+            <div className="mt-1 text-[10px] font-semibold text-warn">
+              No recorded source snapshot hash
+            </div>
+          )}
+          {provenance.source_observed_in_future && (
+            <div className="mt-1 text-[10px] font-semibold text-warn">
+              Observed-at is after today (month-end placeholder)
+            </div>
+          )}
+          {provenance.missing_components.length > 0 && (
+            <div className="mt-1 text-[10px] text-ink-subtle">
+              Missing: {provenance.missing_components.join(', ')}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div>
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <ShieldCheck className="h-3.5 w-3.5 text-brand" /> Independent checks
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
+            {today.checks.map(check => (
+              <div key={check.key} className="flex gap-2">
+                <CheckIcon status={check.status} />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-ink-muted">{check.label}</div>
+                  <div className="text-[10px] leading-snug text-ink-subtle">{check.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Clock className="h-3.5 w-3.5 text-brand" /> Scored forecast weeks
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-line">
+            <table className="w-full text-[10px]">
+              <thead>
+                <tr className="border-b border-line bg-surface-alt">
+                  <th className="px-2 py-1.5 text-left font-medium uppercase tracking-wider text-ink-subtle">Week</th>
+                  <th className="px-2 py-1.5 text-left font-medium uppercase tracking-wider text-ink-subtle">Model</th>
+                  <th className="px-2 py-1.5 text-left font-medium uppercase tracking-wider text-ink-subtle">Status</th>
+                  <th className="px-2 py-1.5 text-right font-medium uppercase tracking-wider text-ink-subtle">n</th>
+                  <th className="px-2 py-1.5 text-right font-medium uppercase tracking-wider text-ink-subtle">MAE</th>
+                  <th className="px-2 py-1.5 text-right font-medium uppercase tracking-wider text-ink-subtle">Bias</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(validation?.weeks ?? []).map(week => (
+                  <tr key={`${week.target_week_start_date}-${week.model_version}`} className="border-b border-line last:border-0">
+                    <td className="px-2 py-1.5 font-mono text-ink-muted">{week.target_week_start_date}</td>
+                    <td className="px-2 py-1.5 font-mono text-ink-subtle">{week.model_version}</td>
+                    <td className="px-2 py-1.5">
+                      <span className={`font-semibold ${week.status === 'SCORED' ? 'text-ok' : 'text-warn'}`}>
+                        {week.status}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-ink-muted">
+                      {week.n_scored}/{week.n}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-ink-muted">{fmt.num(week.mae, 2)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-ink-muted">{fmt.signed(week.bias)}</td>
+                  </tr>
+                ))}
+                {!(validation?.weeks ?? []).length && (
+                  <tr><td colSpan={6} className="px-2 py-3 text-center text-ink-subtle">No prediction weeks recorded.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {worst && (
+            <div className="mt-1.5 text-[10px] text-ink-subtle">
+              Worst recent miss: <span className="text-ink-muted">{worst.region_name ?? `Region ${worst.region_id}`}</span>{' '}
+              {worst.target_week_start_date} · predicted {fmt.num(worst.predicted)} vs actual {fmt.num(worst.actual)} · |Δ| {fmt.num(worst.abs_error)}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] uppercase tracking-wider text-ink-subtle">Recent re-derivations</span>
+        {today.recent_checks.slice(0, 8).map(check => (
+          <span
+            key={check.week_start_date}
+            className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${CROSS_CHIP[check.status]}`}
+            title={`${check.matched}/${check.compared} regions matched`}
+          >
+            {check.week_start_date} · {check.status.replace(/_/g, ' ')}
+            {check.max_abs_delta != null ? ` · Δ${check.max_abs_delta.toFixed(2)}` : ''}
+          </span>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[10px] leading-relaxed text-ink-subtle">
+        Checks are recomputed from the published indicator row, the raw region_features table, and the documented
+        WAI weights; they are not copied from the model. Forecast accuracy only counts complete, VALID observed weeks,
+        so pending targets stay pending rather than being scored against provisional data.
+      </p>
     </div>
   )
 }
@@ -627,6 +939,7 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
 
 export default function IndicatorsPage() {
   const [selectedProvince, setSelectedProvince] = useState<string | null>(null)
+  const { data: thresholds } = useWaiThresholds()
 
   const { data: summaries, isLoading, refetch, isFetching } = useQuery<AssetWeeklySummary[]>({
     queryKey: ['weekly-summary', 24],
@@ -727,13 +1040,22 @@ export default function IndicatorsPage() {
         </div>
 
         {/* National WAI */}
-        {latestWeek && <NationalWaiCard rows={latestRows} week={latestWeek} />}
+        {latestWeek && (
+          <NationalWaiCard rows={latestRows} week={latestWeek} thresholds={thresholds} />
+        )}
+
+        {/* WAI trust: provenance, independent checks, forecast accuracy */}
+        <WaiTrustPanel />
 
         {/* Predicted vs actual + upcoming */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
           <div className="xl:col-span-2">
             {predictions && indicators && (
-              <PredictedVsActualCard predictions={predictions} indicators={indicators} />
+              <PredictedVsActualCard
+                predictions={predictions}
+                indicators={indicators}
+                thresholds={thresholds}
+              />
             )}
           </div>
           <div className="space-y-5">
@@ -814,7 +1136,7 @@ export default function IndicatorsPage() {
               <div className="px-5 py-4 border-b border-line flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: PROVINCE_COLORS[region.province] || '#64748b' }} />
+                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: PROVINCE_COLORS[region.province] || 'rgb(var(--chart-axis))' }} />
                     <h3 className="text-sm font-semibold text-ink">{region.province}</h3>
                     <span className="text-[10px] text-ink-subtle">{region.assetCount} assets · {region.totalObs.toLocaleString()} obs</span>
                     {region.lastObs && (

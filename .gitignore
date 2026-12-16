@@ -83,3 +83,15 @@ docker-data/
 *.tsbuildinfo
 packages/dashboard/.next/
 packages/dashboard/out/
+
+# Office lock files
+~$*
+
+# UI smoke-test output
+e2e-results/
+
+# Vercel CLI link
+.vercel
+
+.vercel
+.env*.local

@@ -12,7 +12,7 @@ from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
+    retry_if_exception,
     before_sleep_log,
 )
 
@@ -47,11 +47,26 @@ def validate_pdf_bytes(pdf_bytes: bytes) -> tuple[bool, str]:
     return True, "OK"
 
 
+def _is_transient(exc: BaseException) -> bool:
+    """Retry only what can recover: network errors, timeouts and 5xx.
+
+    A 4xx (typically 404 = bulletin not published yet / no longer hosted) is
+    final, so it is NOT retried - previously each missing day burned ~3 min of
+    back-off and then surfaced as an opaque tenacity RetryError.
+    """
+    if isinstance(exc, (httpx.ConnectError, httpx.TimeoutException)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response is not None and exc.response.status_code >= 500
+    return False
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=60, min=60, max=900),  # 1min, 2min, 4min
-    retry=retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
+    retry=retry_if_exception(_is_transient),
     before_sleep=before_sleep_log(logger, logging.WARNING),
+    reraise=True,  # surface the real HTTPStatusError so 404 maps to "not published"
 )
 def _download_with_retry(url: str) -> httpx.Response:
     """Download with retry logic for transient errors."""

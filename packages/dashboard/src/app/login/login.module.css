@@ -29,9 +29,9 @@
 .header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
 .wordmark { display: inline-flex; align-items: center; gap: 12px; color: #edf4f0; text-decoration: none; }
 .wordmarkMark { display: grid; place-items: center; color: var(--mint); width: 44px; height: 44px; }
-.wordmark strong { display: block; font-size: 18px; font-weight: 600; letter-spacing: .04em; }
-.wordmark small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); letter-spacing: .05em; }
-.overviewLink { display: inline-flex; align-items: center; gap: 8px; color: #c0d5cc; text-decoration: none; font-size: 12px; min-height: 44px; }
+.wordmark strong { display: block; font-size: 1.125rem; font-weight: 600; letter-spacing: .04em; }
+.wordmark small { display: block; margin-top: 3px; font-size: 0.8125rem; color: var(--muted); letter-spacing: .05em; }
+.overviewLink { display: inline-flex; align-items: center; gap: 8px; color: #c0d5cc; text-decoration: none; font-size: 0.875rem; min-height: 44px; }
 .overviewLink:hover { color: #fff; }
 .content { flex: 1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(380px, .9fr); align-items: center; gap: clamp(32px, 5vw, 86px); padding-block: 26px; }
 .contextPanel { min-width: 0; }
@@ -74,37 +74,37 @@
 .cycleProgress[data-stopped='true'] span { animation-play-state: paused; }
 .illustrative { color: #a4bdb4; font-size: 10px; margin: 10px 0 23px; }
 .contextCopy h2 { font-size: clamp(21px, 2vw, 29px); letter-spacing: -.03em; font-weight: 500; margin: 0; line-height: 1.25; }
-.contextCopy p { color: #a4bdb4; font-size: 13px; line-height: 1.7; max-width: 480px; margin: 10px 0 0; }
+.contextCopy p { color: #a4bdb4; font-size: 0.9375rem; line-height: 1.7; max-width: 480px; margin: 10px 0 0; }
 .formPanel { min-width: 0; padding: clamp(30px, 3.5vw, 52px); background: var(--cream); color: #243431; border: 1px solid #fff9; border-radius: 20px; box-shadow: 0 24px 80px #04191740; }
 .formLogo { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 13px; background: #183e38; color: #edf4f0; margin-bottom: 24px; box-shadow: 0 4px 9px #102e2a16; }
-.formHeading > p { margin: 0 0 12px; font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #24675c; letter-spacing: .2em; }
+.formHeading > p { margin: 0 0 12px; font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; color: #24675c; letter-spacing: .2em; }
 .formHeading h1 { margin: 0; font-size: clamp(24px, 2.3vw, 32px); font-weight: 600; letter-spacing: -.045em; line-height: 1.2; }
-.formHeading > span { display: block; margin-top: 12px; font-size: 14px; color: #556763; line-height: 1.6; }
+.formHeading > span { display: block; margin-top: 12px; font-size: 1rem; color: #556763; line-height: 1.6; }
 .form { margin-top: 32px; display: grid; gap: 21px; }
 .field { display: grid; gap: 9px; }
-.field label { font-size: 13px; font-weight: 500; color: #465b57; }
-.field input { width: 100%; height: 52px; padding-inline: 15px; border: 1px solid #b3c0b6; border-radius: 9px; outline: none; background: #fcfaf5; color: #243431; font: inherit; font-size: 15px; transition: border-color .2s, box-shadow .2s; }
-.field input::placeholder { color: #6c7a72; font-size: 13px; }
+.field label { font-size: 0.9375rem; font-weight: 500; color: #465b57; }
+.field input { width: 100%; height: 54px; padding-inline: 15px; border: 1px solid #b3c0b6; border-radius: 9px; outline: none; background: #fcfaf5; color: #243431; font: inherit; font-size: 1.0625rem; transition: border-color .2s, box-shadow .2s; }
+.field input::placeholder { color: #6c7a72; font-size: 0.9375rem; }
 .field input:focus-visible { border-color: #24675c; box-shadow: 0 0 0 3px #24675c19; }
 .passwordField { position: relative; }
 .passwordField input { padding-inline-end: 52px; }
 .visibilityButton { position: absolute; inset-inline-end: 4px; top: 4px; width: 44px; height: 44px; border: 0; border-radius: 6px; display: grid; place-items: center; color: #556763; background: transparent; cursor: pointer; }
 .visibilityButton svg { width: 18px; height: 18px; }
 .visibilityButton:hover { background: #e4ebdf; }
-.submitButton { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 6px; padding: 12px 20px; border: 1px solid #183e38; border-radius: 9px; background: #183e38; color: #f5f1e8; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; box-shadow: 0 5px 12px #183e3814; transition: background .2s, transform .15s; }
+.submitButton { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; min-height: 54px; margin-top: 6px; padding: 12px 20px; border: 1px solid #183e38; border-radius: 9px; background: #183e38; color: #f5f1e8; font: inherit; font-size: 1.0625rem; font-weight: 600; cursor: pointer; box-shadow: 0 5px 12px #183e3814; transition: background .2s, transform .15s; }
 .submitButton:hover { background: #24675c; }
 .submitButton:active { transform: translateY(1px); }
 .submitButton:disabled { opacity: .65; cursor: wait; }
 .submitButton svg { height: 17px; width: 17px; }
-.error { margin-top: 22px; padding: 12px 15px; border: 1px solid #ac27224d; border-radius: 8px; background: #fbe6df; color: #8e2722; font-size: 13px; line-height: 1.5; }
-.accessNote { margin: 27px 0 22px; padding-top: 23px; border-top: 1px solid #cdd1c5; color: #61716b; font-size: 12px; line-height: 1.7; }
+.error { margin-top: 22px; padding: 12px 15px; border: 1px solid #ac27224d; border-radius: 8px; background: #fbe6df; color: #8e2722; font-size: 0.9375rem; line-height: 1.5; }
+.accessNote { margin: 27px 0 22px; padding-top: 23px; border-top: 1px solid #cdd1c5; color: #61716b; font-size: 0.875rem; line-height: 1.7; }
 .accessNote span { color: #24483f; }
-.securityNote { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #556763; line-height: 1.5; }
+.securityNote { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: #556763; line-height: 1.5; }
 .securityNote svg { flex: none; color: #24675c; }
-.demoAccess { color: #61716b; margin-top: 18px; font-size: 11px; }
+.demoAccess { color: #61716b; margin-top: 18px; font-size: 0.8125rem; }
 .demoAccess summary { cursor: pointer; width: fit-content; min-height: 25px; }
 .demoAccess code { display: block; margin-top: 5px; font-family: 'IBM Plex Mono', monospace; color: #465b57; }
-.formFooter { margin: 20px 0 0; color: #61716b; font-size: 10px; text-align: center; }
+.formFooter { margin: 20px 0 0; color: #61716b; font-size: 0.75rem; text-align: center; }
 .pageFooter { display: flex; justify-content: space-between; gap: 16px; font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: .16em; color: #a4bdb4; padding-top: 8px; }
 .page a:focus-visible, .page button:focus-visible, .demoAccess summary:focus-visible { outline: 2px solid #93c9ae; outline-offset: 4px; }
 .formPanel button:focus-visible, .demoAccess summary:focus-visible { outline-color: #24675c; }

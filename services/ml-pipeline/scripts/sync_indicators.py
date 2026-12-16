@@ -12,8 +12,11 @@ indicators instead of the seed_if_empty() demo rows:
     severity buckets), so dashboard numbers equal the model's training labels.
   * Computes rainfall_anomaly / et_anomaly vs each region's own historical mean
     (same proxy as scripts.run_risk_alerts).
+  * When the primary value is missing, can display a clearly labelled fallback
+    from gee.fetch_fallbacks (IMERG rainfall / MOD16A2 ET). WAI remains on the
+    primary source and fallback rows stay PARTIAL.
   * Upserts into water_indicators_weekly keyed on (region_id, week_start_date)
-    with honest provenance (data_provider=GEE, data_source_version, status).
+    with honest provenance (data_provider, data_source_version, status).
 
 The app's seed_if_empty() only seeds tables that are empty, so once real rows
 exist the demo generator is bypassed automatically.
@@ -23,7 +26,9 @@ Usage:
 """
 from __future__ import annotations
 
+import hashlib
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -77,10 +82,13 @@ def _num(value) -> float | None:
 
 
 def anomaly_pct(series: pd.Series, value: float) -> float | None:
-    """% deviation of a value from its series mean (0 if mean is 0)."""
+    """% deviation of a value from its series mean (None if no history)."""
     if value is None or np.isnan(value):
         return None
-    mean = series.mean()
+    clean = series.dropna()
+    if clean.empty:
+        return None
+    mean = clean.mean()
     if not mean or np.isnan(mean):
         return 0.0
     return float((value - mean) / mean * 100.0)
@@ -127,16 +135,23 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
     for _, r in labeled.sort_values(["region_id", "month"]).iterrows():
         rainfall = None if np.isnan(r["rainfall_mm"]) else float(r["rainfall_mm"])
         et = float(r["et_mm"]) if (not np.isnan(r["et_mm"]) and r["et_mm"] > 0) else None
+        rainfall_fb = _num(r.get("rainfall_mm_fallback", float("nan")))
+        et_fb = _num(r.get("et_mm_fallback", float("nan")))
+        rainfall_value = rainfall if rainfall is not None else rainfall_fb
+        et_value = et if et is not None else (et_fb if (et_fb is not None and et_fb > 0) else None)
+        rain_fb_used = rainfall is None and rainfall_fb is not None
+        et_fb_used = et is None and et_value is not None
+        used_fallback = rain_fb_used or et_fb_used
         ndvi = None if np.isnan(r["ndvi"]) else float(r["ndvi"])
         water_extent = None if (r["water_extent"] == -1 or np.isnan(r["water_extent"])) else float(r["water_extent"])
         sm_rootzone = None if np.isnan(r.get("sm_rootzone", float("nan"))) else float(r["sm_rootzone"])
         sm_surface = None if np.isnan(r.get("sm_surface", float("nan"))) else float(r["sm_surface"])
 
         # ---- validation gates: quarantine out-of-range rows ----
-        if not _in_bounds(rainfall, *BOUNDS["rainfall_mm"]):
+        if not _in_bounds(rainfall_value, *BOUNDS["rainfall_mm"]):
             skipped += 1
             continue
-        if et is not None and not _in_bounds(et, *BOUNDS["et_mm"]):
+        if et_value is not None and not _in_bounds(et_value, *BOUNDS["et_mm"]):
             skipped += 1
             continue
         if ndvi is not None and not _in_bounds(ndvi, *BOUNDS["ndvi"]):
@@ -157,6 +172,12 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
         expected = _month_days(r["month"])
 
         hist = labeled[labeled["region_id"] == r["region_id"]]
+        hist_rain = hist["rainfall_mm"]
+        hist_et = hist.loc[hist["et_mm"] > 0, "et_mm"]
+        if rain_fb_used and "rainfall_mm_fallback" in hist.columns:
+            hist_rain = hist["rainfall_mm_fallback"]
+        if et_fb_used and "et_mm_fallback" in hist.columns:
+            hist_et = hist.loc[hist["et_mm_fallback"] > 0, "et_mm_fallback"]
         prev = labeled[
             (labeled["region_id"] == r["region_id"])
             & (labeled["month"] == r["month"] - pd.DateOffset(months=1))
@@ -165,6 +186,15 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
         if not prev.empty and prev.iloc[0]["water_extent"] != -1 and r["water_extent"] != -1 \
                 and not np.isnan(prev.iloc[0]["water_extent"]) and not np.isnan(r["water_extent"]):
             sw_change = _num((r["water_extent"] - prev.iloc[0]["water_extent"]) * 100.0)
+
+        fallback_sources = []
+        if rain_fb_used:
+            fallback_sources.append("IMERG")
+        if et_fb_used:
+            fallback_sources.append("MOD16A2")
+        row_source_version = SOURCE_VERSION
+        if fallback_sources:
+            row_source_version = f"{SOURCE_VERSION}+{'+'.join(fallback_sources)}"
 
         rows.append(
             dict(
@@ -176,10 +206,18 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
                 period_end=r["month"] + pd.offsets.MonthEnd(0),
                 surface_water_area_km2=None,
                 surface_water_change_pct=sw_change,
-                rainfall_mm_30day=_num(rainfall),
-                rainfall_anomaly=_num(anomaly_pct(hist["rainfall_mm"], rainfall)),
-                et_mm_8day=_num(et),
-                et_anomaly=_num(anomaly_pct(hist.loc[hist["et_mm"] > 0, "et_mm"], et)) if et is not None else None,
+                rainfall_mm_30day=_num(rainfall_value),
+                rainfall_anomaly=(
+                    _num(anomaly_pct(hist_rain, rainfall_value))
+                    if rainfall_value is not None
+                    else None
+                ),
+                et_mm_8day=_num(et_value),
+                et_anomaly=(
+                    _num(anomaly_pct(hist_et, et_value))
+                    if et_value is not None
+                    else None
+                ),
                 sm_rootzone=_num(sm_rootzone),
                 sm_surface=_num(sm_surface),
                 wai_score=_num(r["wai_score"]),
@@ -192,6 +230,9 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
                     "STALE" if FORCE_STALE and complete else ("VALID" if complete else "PARTIAL")
                 ),
                 data_status="Stale" if FORCE_STALE else "Actual",
+                data_quality="Fallback" if fallback_sources else "Good",
+                data_provider="GEE+NASA" if fallback_sources else "GEE",
+                source_version=row_source_version,
                 source_observed_at=r["month"] + pd.offsets.MonthEnd(0),
             )
         )
@@ -199,6 +240,8 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
 
 
 def upsert_rows(rows: list[dict]) -> None:
+    snapshot_sha = hashlib.sha256(RAW_CSV.read_bytes()).hexdigest()
+    snapshot_mtime = datetime.fromtimestamp(RAW_CSV.stat().st_mtime, tz=timezone.utc)
     eng = engine()
     with eng.begin() as conn:
         for r in rows:
@@ -215,15 +258,18 @@ def upsert_rows(rows: list[dict]) -> None:
                          sm_rootzone, sm_surface,
                          wai_score, severity, data_source_version, data_status,
                          data_quality, data_provider, wai_model_version,
-                         source_observed_at, last_validated_at)
+                         source_observed_at, source_snapshot_sha256,
+                         source_snapshot_mtime, last_validated_at)
                     VALUES
                         (:region_id, :week, :week_number, :year,
                          :period_start, :period_end, :complete,
                          :coverage, :observation_count, :expected_count, :quality,
                          :sw_area, :sw_change, :rain, :rain_anom, :et, :et_anom,
                          :sm_root, :sm_surf,
-                         :wai, :severity, :source_version, :data_status, 'Good', 'GEE',
-                         :model_version, :observed_at, now())
+                         :wai, :severity, :source_version, :data_status,
+                         :data_quality, :data_provider,
+                         :model_version, :observed_at, :snapshot_sha,
+                         :snapshot_mtime, now())
                     ON CONFLICT (region_id, week_start_date)
                     DO UPDATE SET
                         week_number = EXCLUDED.week_number,
@@ -249,6 +295,8 @@ def upsert_rows(rows: list[dict]) -> None:
                         data_provider = EXCLUDED.data_provider,
                         wai_model_version = EXCLUDED.wai_model_version,
                         source_observed_at = EXCLUDED.source_observed_at,
+                        source_snapshot_sha256 = EXCLUDED.source_snapshot_sha256,
+                        source_snapshot_mtime = EXCLUDED.source_snapshot_mtime,
                         last_validated_at = now()
                     """
                 ),
@@ -274,10 +322,14 @@ def upsert_rows(rows: list[dict]) -> None:
                     "sm_surf": r["sm_surface"],
                     "wai": r["wai_score"],
                     "severity": r["severity"],
-                    "source_version": SOURCE_VERSION,
+                    "source_version": r["source_version"],
                     "data_status": r["data_status"],
+                    "data_quality": r["data_quality"],
+                    "data_provider": r["data_provider"],
                     "model_version": MODEL_VERSION,
                     "observed_at": r["source_observed_at"].strftime("%Y-%m-%d"),
+                    "snapshot_sha": snapshot_sha,
+                    "snapshot_mtime": snapshot_mtime,
                 },
             )
     print(f"[sync_indicators] Upserted {len(rows)} indicator rows")
@@ -312,7 +364,9 @@ def run() -> dict:
         gaps = len(incomplete)
         lag = 0
     sev = pd.Series([r["severity"] for r in rows]).value_counts()
+    fallback_rows = [r for r in rows if r["data_quality"] == "Fallback"]
     print(f"[sync_indicators] {len(rows)} rows across {span[0].date()} .. {span[1].date()}")
+    print(f"[sync_indicators] Fallback-labelled rows: {len(fallback_rows)}")
     if lag:
         print(f"[sync_indicators] Trailing data-lag incomplete periods: {lag} "
               "(newer than last complete month - expected)")

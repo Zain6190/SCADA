@@ -17,6 +17,7 @@ export function KpiCard({
   severity,
   onClick,
   footer,
+  valueClassName,
 }: {
   label: string
   value: ReactNode
@@ -24,6 +25,7 @@ export function KpiCard({
   icon?: LucideIcon
   accent?: string
   trend?: { value: string; positive?: boolean; neutral?: boolean }
+  valueClassName?: string
   /** Draws a coloured rail on the left edge for at-risk readings. */
   severity?: string | null
   onClick?: () => void
@@ -45,7 +47,7 @@ export function KpiCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-micro font-semibold uppercase text-ink-subtle">{label}</p>
-          <p className="mt-2.5 truncate font-mono text-metric font-semibold tabular-nums text-ink">{value}</p>
+          <p className={cn('mt-2.5 truncate font-mono text-metric font-semibold tabular-nums text-ink', valueClassName)}>{value}</p>
         </div>
         {Icon && (
           <div

@@ -40,8 +40,8 @@ function StateShell({
     >
       {icon}
       <div>
-        <p className={cn('text-sm font-semibold', tone === 'crit' ? 'text-crit' : 'text-ink')}>{title}</p>
-        {message && <p className="mx-auto mt-1 max-w-[42ch] text-caption leading-5 text-ink-subtle">{message}</p>}
+        <p className={cn('text-base font-semibold', tone === 'crit' ? 'text-crit' : 'text-ink')}>{title}</p>
+        {message && <p className="mx-auto mt-1 max-w-[42ch] text-sm leading-6 text-ink-muted">{message}</p>}
       </div>
       {action}
     </div>

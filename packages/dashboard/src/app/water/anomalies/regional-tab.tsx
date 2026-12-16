@@ -24,11 +24,17 @@ import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { useWaterIndicators, useWaterRegions, useStressAlerts } from '@/features/water/hooks'
 import { fmtNumber, fmtPct, titleCase } from '@/lib/format'
 
-const GRID = '#e2e8f0'
-const AXIS = '#64748b'
+const GRID = 'rgb(var(--chart-grid))'
+const AXIS = 'rgb(var(--chart-axis))'
 const TOOLTIP_STYLE = {
-  contentStyle: { background: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 11 },
-  labelStyle: { color: '#94a3b8' },
+  contentStyle: {
+    background: 'rgb(var(--chart-tooltip-bg))',
+    border: '1px solid rgb(var(--chart-tooltip-border))',
+    borderRadius: 8,
+    fontSize: 12,
+    color: 'rgb(var(--chart-tooltip-fg))',
+  },
+  labelStyle: { color: 'rgb(var(--chart-tooltip-fg))' },
 }
 
 const RAINFALL_DEFICIT_THRESHOLD = -30
@@ -191,8 +197,8 @@ export function RegionalAnomalyTab() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={rainfallBars} layout="vertical" margin={{ top: 5, right: 16, left: 4, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={false} />
-                    <XAxis type="number" tick={{ fontSize: 9, fill: AXIS }} />
-                    <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9, fill: AXIS }} />
+                    <XAxis type="number" tick={{ fontSize: 12, fill: AXIS }} />
+                    <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 12, fill: AXIS }} />
                     <RTooltip {...TOOLTIP_STYLE} formatter={(v: number) => [`${fmtPct(v, 1)}`, 'Rainfall anomaly']} />
                     <ReferenceLine x={RAINFALL_DEFICIT_THRESHOLD} stroke="#A81E1E" strokeDasharray="4 4" />
                     <Bar dataKey="value" radius={[0, 3, 3, 0]}>
@@ -223,8 +229,8 @@ export function RegionalAnomalyTab() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={etBars} layout="vertical" margin={{ top: 5, right: 16, left: 4, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={false} />
-                    <XAxis type="number" tick={{ fontSize: 9, fill: AXIS }} />
-                    <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9, fill: AXIS }} />
+                    <XAxis type="number" tick={{ fontSize: 12, fill: AXIS }} />
+                    <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 12, fill: AXIS }} />
                     <RTooltip {...TOOLTIP_STYLE} formatter={(v: number) => [`${fmtPct(v, 1)}`, 'ET anomaly']} />
                     <ReferenceLine x={ET_HIGH_THRESHOLD} stroke="#A81E1E" strokeDasharray="4 4" />
                     <Bar dataKey="value" radius={[0, 3, 3, 0]}>

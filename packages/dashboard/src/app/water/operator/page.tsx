@@ -46,6 +46,7 @@ const ASSET_TYPE_LABEL: Record<string, string> = {
   reservoir: 'Reservoir',
   river: 'River',
   canal: 'Channel',
+  river_station: 'River station',
 }
 
 type BadgeTone = 'slate' | 'sky' | 'emerald' | 'amber' | 'violet' | 'red'
@@ -240,11 +241,11 @@ export default function WaterOperatorPage() {
                 <Spinner />
               ) : notesQuery.data?.length ? (
                 <div className="space-y-2">
-                  {notesQuery.data.slice().reverse().map((n) => (
+                  {notesQuery.data.map((n) => (
                     <div key={n.id} className="rounded-lg border border-line bg-canvas p-3">
                       <p className="text-xs leading-5 text-ink-muted">{n.note}</p>
                       <p className="mt-1 text-[10px] text-ink-subtle">
-                        by user #{n.createdByUserId} · {fmtDateTime(n.createdAt)}
+                        {n.createdByName ?? `user #${n.createdByUserId}`} · {fmtDateTime(n.createdAt)}
                       </p>
                     </div>
                   ))}
