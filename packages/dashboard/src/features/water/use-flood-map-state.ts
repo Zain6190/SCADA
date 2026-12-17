@@ -111,6 +111,7 @@ export interface FloodTerritoryProperties {
   ot_device_code?: string
   ot_device_id?: number | null
   inside?: ThreatenedPlace[]
+  data_age_hours?: number | null
 }
 
 export interface FloodTerritoryFeature {

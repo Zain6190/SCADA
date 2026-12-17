@@ -258,6 +258,7 @@ function FloodOutlookCard() {
       queryKey: ['ml-predictions', id],
       queryFn: () => waterApi.getMLPredictions(id, '7'),
       staleTime: 5 * 60_000,
+      refetchInterval: 60_000,
     })),
   })
 

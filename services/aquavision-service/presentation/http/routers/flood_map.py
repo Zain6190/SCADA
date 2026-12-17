@@ -2,7 +2,7 @@
 # District polygons painted from the latest asset flood prediction, plus
 # region alerts for moderate severity and above.
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import and_, desc, func, select, text
@@ -32,8 +32,37 @@ logger = logging.getLogger("aquavision.api.flood_map")
 router = APIRouter()
 
 
+FLOOD_ALERT_MAX_AGE_HOURS = 48
+FLOOD_OBSERVATION_MAX_AGE_DAYS = 3
+
+
 def _f(value) -> float | None:
     return float(value) if value is not None else None
+
+
+def _age_hours(moment) -> float | None:
+    if moment is None:
+        return None
+    if isinstance(moment, datetime):
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return round((datetime.now(timezone.utc) - moment).total_seconds() / 3600, 1)
+    if isinstance(moment, date):
+        return round((date.today() - moment).days * 24.0, 1)
+    return None
+
+
+def _attach_ages(payload: dict, ages: dict[int, float]) -> dict:
+    for feature in payload.get("features") or []:
+        props = feature.get("properties") or {}
+        age = ages.get(props.get("source_asset_id"))
+        if age is not None:
+            props["data_age_hours"] = age
+    for alert in payload.get("alerts") or []:
+        age = ages.get(alert.get("source_asset_id"))
+        if age is not None:
+            alert["data_age_hours"] = age
+    return payload
 
 
 def _threshold_kw(thr) -> dict:
@@ -55,12 +84,17 @@ def load_flood_territory(session: Session) -> dict:
         for t in session.execute(select(WaterAssetThreshold)).scalars().all()
     }
 
+    alert_cutoff = datetime.now(timezone.utc) - timedelta(hours=FLOOD_ALERT_MAX_AGE_HOURS)
     alerts = session.execute(
         select(WaterOperationalAlert)
-        .where(WaterOperationalAlert.flood_probability.isnot(None))
+        .where(
+            WaterOperationalAlert.flood_probability.isnot(None),
+            WaterOperationalAlert.created_at >= alert_cutoff,
+        )
         .order_by(desc(WaterOperationalAlert.created_at))
     ).scalars().all()
 
+    ages: dict[int, float] = {}
     classifications: dict[int, AssetFlood] = {}
     for alert in alerts:
         if alert.asset_id in classifications:
@@ -72,6 +106,9 @@ def load_flood_territory(session: Session) -> dict:
             severity=(alert.flood_severity or "NONE").upper(),
             recommendation=alert.flood_recommendation or "",
         )
+        age = _age_hours(alert.created_at)
+        if age is not None:
+            ages[alert.asset_id] = age
 
     latest_obs = (
         select(
@@ -98,6 +135,12 @@ def load_flood_territory(session: Session) -> dict:
             continue
         obs = obs_by_asset.get(asset.id)
         if obs is None:
+            continue
+        obs_age_hours = _age_hours(obs.observed_at)
+        if obs_age_hours is None:
+            continue
+        ages[asset.id] = obs_age_hours
+        if obs_age_hours > FLOOD_OBSERVATION_MAX_AGE_DAYS * 24:
             continue
         fallback = threshold_flood_classification(
             discharge=_f(obs.discharge_cusecs),
@@ -137,7 +180,8 @@ def load_flood_territory(session: Session) -> dict:
         if asset.latitude is not None and asset.longitude is not None
     ]
     payload = build_flood_territory(classifications, impacts, asset_names, located)
-    return _apply_process_view(session, payload, thresholds)
+    payload = _apply_process_view(session, payload, thresholds)
+    return _attach_ages(payload, ages)
 
 
 def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> dict:

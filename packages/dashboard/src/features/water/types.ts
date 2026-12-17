@@ -33,6 +33,7 @@ export interface WaterIndicator {
   source_observed_at?: string | null
   last_validated_at?: string | null
   quality_status?: string | null
+  is_complete_period?: boolean | null
 }
 
 export interface WaterPrediction {
@@ -437,6 +438,9 @@ export interface FFDIngestResult {
   parsed: number
   stored: number
   skipped: number
+  invalid?: number
+  duplicate?: boolean
+  fetch_status?: string | null
   error?: string | null
 }
 

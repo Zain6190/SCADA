@@ -516,6 +516,15 @@ export function FloodArrivalMap({
                   )}
                   {props.recommendation && <p className="text-[10px] m-0">{props.recommendation}</p>}
                   <p className="text-[10px] text-ink-subtle m-0">Source: {props.source_asset_name}</p>
+                  {props.data_age_hours != null && (
+                    <p
+                      className={`text-[10px] m-0 font-semibold ${
+                        props.data_age_hours <= 24 ? 'text-ok' : props.data_age_hours <= 48 ? 'text-warn' : 'text-crit'
+                      }`}
+                    >
+                      Reading observed {formatAge(props.data_age_hours)} ago
+                    </p>
+                  )}
                 </div>
               </Popup>
             </Polygon>
