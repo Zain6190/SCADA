@@ -51,6 +51,10 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       ALERT_RECIPIENTS: ${ALERT_RECIPIENTS:-}
       GEE_PROJECT: ${GEE_PROJECT:-}
+      # API never ingests: the local scheduler service below is the single
+      # ingestion owner (see config/settings.py API_BACKGROUND_INGESTION).
+      API_BACKGROUND_INGESTION: "false"
+      ENVIRONMENT: ${ENVIRONMENT:-local}
     volumes:
       # Host is source of truth for trained models — container recreates
       # must not wipe them (retrain writes land here directly).
@@ -70,6 +74,10 @@ services:
       start_period: 120s
 
   # ── Scheduler (same image; runs scheduler.main instead of the API) ──
+  # SINGLE ingestion owner, runs LOCALLY only (decision 2026-12-25).
+  # Do not also run a scheduler on Railway, and keep the API's
+  # API_BACKGROUND_INGESTION=false, or ingestion/locks will conflict.
+  # Writes go to Neon (DATABASE_URL); there is no local DB in normal use.
   scheduler:
     image: ibcp-scada-aquavision:latest
     build:

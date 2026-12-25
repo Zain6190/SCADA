@@ -27,9 +27,9 @@ import pandas as pd
 
 FEATURES_CSV = Path(__file__).resolve().parent.parent / "Data" / "raw" / "region_features.csv"
 OUT_CSV = Path(__file__).resolve().parent.parent / "Data" / "features" / "dataset.csv"
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+# No hardcoded credential fallback: DATABASE_URL must come from the
+# environment (Neon connection string in .env / Railway variables).
+DB_URL = os.getenv("DATABASE_URL", "")
 
 FEATURE_COLS = ["rainfall_mm", "et_mm", "water_extent", "ndvi"]
 TARGET_COL = "wai_score"
@@ -40,6 +40,8 @@ def load_labels() -> pd.DataFrame:
     """wai_score + severity per (region_id, month) from the DB."""
     import psycopg2
 
+    if not DB_URL:
+        raise RuntimeError("DATABASE_URL env var is required (no hardcoded fallback)")
     conn = psycopg2.connect(DB_URL.replace("postgresql+psycopg2://", "postgresql://"))
     sql = """
         SELECT region_id,
