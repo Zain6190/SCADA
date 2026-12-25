@@ -59,4 +59,8 @@ class GetWaterOverviewUseCase:
             critical_regions=metrics.critical_regions,
             active_alerts=active_alerts,
             national_status=metrics.national_status,
+            last_updated_at=max(
+                (r.updated_at for r in rows if getattr(r, "updated_at", None)),
+                default=None,
+            ),
         )

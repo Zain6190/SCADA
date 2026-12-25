@@ -9,6 +9,8 @@ export interface WaterOverview {
   critical_regions: number
   active_alerts: number
   national_status: string
+  /** When the latest period was last refreshed by the pipeline. */
+  last_updated_at?: string | null
 }
 
 export interface WaterIndicator {

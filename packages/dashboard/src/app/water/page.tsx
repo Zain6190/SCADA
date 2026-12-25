@@ -74,7 +74,7 @@ export default function WaterOverviewPage() {
             ) : undefined
           }
           icon={<Droplets className="h-6 w-6" />}
-          updatedAt={overview.data?.week_start_date}
+          updatedAt={overview.data?.last_updated_at ?? overview.data?.week_start_date}
           action={<Badge tone="brand">{scopeBadge}</Badge>}
         />
 

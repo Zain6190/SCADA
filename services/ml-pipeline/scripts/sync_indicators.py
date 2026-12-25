@@ -297,7 +297,8 @@ def upsert_rows(rows: list[dict]) -> None:
                         source_observed_at = EXCLUDED.source_observed_at,
                         source_snapshot_sha256 = EXCLUDED.source_snapshot_sha256,
                         source_snapshot_mtime = EXCLUDED.source_snapshot_mtime,
-                        last_validated_at = now()
+                        last_validated_at = now(),
+                        updated_at = now()
                     """
                 ),
                 {

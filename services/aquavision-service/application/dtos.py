@@ -17,6 +17,9 @@ class WaterOverviewResponse(BaseModel):
     critical_regions: int
     active_alerts: int
     national_status: str
+    # When the latest period's indicators were last written by the pipeline
+    # (week_start_date is the period start, not the refresh time).
+    last_updated_at: Optional[datetime] = None
 
 
 class WaterIndicatorResponse(BaseModel):

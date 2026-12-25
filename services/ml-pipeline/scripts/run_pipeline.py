@@ -435,7 +435,8 @@ def main() -> None:
                     record_skipped_stage(run_pk, run_id, "gee_fetch", str(log), reason)
                     if age is None or age > MAX_CACHE_DAYS:
                         stale_data = True
-                        warnings.append(f"data source STALE (CSV age {age:.1f}d > "
+                        age_txt = "missing" if age is None else f"{age:.1f}d"
+                        warnings.append(f"data source STALE (CSV age {age_txt} > "
                                         f"{MAX_CACHE_DAYS}d); indicators will be marked STALE")
                     continue
 
@@ -519,9 +520,15 @@ def main() -> None:
                        error_message=f"unexpected: {exc}")
         except Exception:  # noqa: BLE001 - DB may be down
             pass
+        failed = True
+    else:
+        failed = False
     finally:
         release_lock(lock_conn)
         lock_conn.close()
+    if failed:
+        # non-zero exit so the scheduler wrapper records FAILED, not SUCCESS
+        sys.exit(1)
 
 
 if __name__ == "__main__":

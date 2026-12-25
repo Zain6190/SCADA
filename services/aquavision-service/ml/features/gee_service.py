@@ -229,6 +229,12 @@ class GeeFeatureService:
             except Exception as e:
                 stats["errors"] += 1
                 logger.warning(f"GEE feature fetch failed for asset {aid}: {e}")
+                # A failed commit (e.g. dropped DB connection) leaves the
+                # session unusable; roll back so the next asset can proceed.
+                try:
+                    self.session.rollback()
+                except Exception:
+                    pass
 
         logger.info(
             f"GEE features: {stats['assets']} assets, {stats['days']} asset-days, "
