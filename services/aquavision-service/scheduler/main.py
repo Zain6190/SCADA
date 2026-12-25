@@ -80,17 +80,69 @@ def missing_irsa_dates(present: set, today: date, days: int = IRSA_CATCHUP_DAYS)
     ]
 
 
+# Dedicated connection holding each pipeline's advisory lock, keyed by type.
+# Session-level advisory locks belong to one backend connection, but a
+# Session hands its connection back to the pool on every commit(). Locking
+# through the job's session (lock, commit run row, ..., unlock) ran the unlock
+# on a different pooled connection: it returned false and the lock stayed on
+# an idle pooled connection, so every later run logged "another run in
+# progress". The lock now lives on its own connection for the whole job.
+_lock_conns: dict = {}
+
+
 def acquire_pipeline_lock(conn, pipeline_type: str) -> bool:
-    """Try to acquire an advisory lock for this pipeline type."""
+    """Try to acquire an advisory lock for this pipeline type.
+
+    `conn` is unused (kept for call-site compatibility): the lock is taken on
+    a dedicated connection so the job's own commits cannot move it.
+    """
+    from infrastructure.db.engine import engine
+
     lock_key = pipeline_lock_key(pipeline_type)
-    result = conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": lock_key})
-    return result.scalar()
+    lock_conn = engine.connect()
+    try:
+        got = bool(
+            lock_conn.execute(
+                text("SELECT pg_try_advisory_lock(:key)"), {"key": lock_key}
+            ).scalar()
+        )
+        lock_conn.commit()  # don't sit idle-in-transaction while the job runs
+    except Exception:
+        lock_conn.invalidate()
+        lock_conn.close()
+        raise
+    if got:
+        _lock_conns[pipeline_type] = lock_conn
+    else:
+        lock_conn.close()
+    return got
 
 
 def release_pipeline_lock(conn, pipeline_type: str):
-    """Release the advisory lock."""
-    lock_key = pipeline_lock_key(pipeline_type)
-    conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key})
+    """Release the advisory lock on the connection that took it.
+
+    A no-op if this process does not hold the lock. If the unlock cannot be
+    confirmed, the connection is discarded instead of being pooled, which
+    ends the backend session and frees the lock server-side.
+    """
+    lock_conn = _lock_conns.pop(pipeline_type, None)
+    if lock_conn is None:
+        return
+    released = False
+    try:
+        released = bool(
+            lock_conn.execute(
+                text("SELECT pg_advisory_unlock(:key)"),
+                {"key": pipeline_lock_key(pipeline_type)},
+            ).scalar()
+        )
+        lock_conn.commit()
+    except Exception as exc:
+        logger.warning(f"{pipeline_type} advisory unlock failed: {exc}")
+    finally:
+        if not released:
+            lock_conn.invalidate()
+        lock_conn.close()
 
 
 def update_heartbeat():
