@@ -109,8 +109,12 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning("Background: FFD ingestion failed: %s", e)
 
-    ingestion_task = asyncio.create_task(background_ingestion())
-    logger.info("Background ingestion task started (IRSA every 2h, FFD every 6h)")
+    ingestion_task = None
+    if settings.API_BACKGROUND_INGESTION:
+        ingestion_task = asyncio.create_task(background_ingestion())
+        logger.info("Background ingestion task started (IRSA every 2h, FFD every 6h)")
+    else:
+        logger.info("Background ingestion off (API_BACKGROUND_INGESTION=false); the scheduler owns ingestion")
 
     async def background_ot_ticks():
         interval = max(15, int(settings.SOFT_OT_TICK_SECONDS))
@@ -166,7 +170,8 @@ async def lifespan(app: FastAPI):
 
     if keepalive_task is not None:
         keepalive_task.cancel()
-    ingestion_task.cancel()
+    if ingestion_task is not None:
+        ingestion_task.cancel()
     if ot_task is not None:
         ot_task.cancel()
     db_session.close()

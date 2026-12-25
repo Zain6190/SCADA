@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     SOFT_OT_AUTO_TICK: bool = False
     SOFT_OT_TICK_SECONDS: int = 60
 
+    # In-process IRSA/FFD ingestion loop. Set API_BACKGROUND_INGESTION=false
+    # on any API whose ingestion is owned by a scheduler process, so two
+    # copies don't race each other for the same bulletins and pipeline locks.
+    API_BACKGROUND_INGESTION: bool = True
+
     # Schemas
     AQUAVISION_SCHEMA: str = "aquavision"
     SHARED_SCHEMA: str = "shared"
