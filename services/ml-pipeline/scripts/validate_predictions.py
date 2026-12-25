@@ -26,9 +26,9 @@ import pandas as pd
 from sqlalchemy import text
 
 ML_ROOT = Path(__file__).resolve().parent.parent
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+# No hardcoded credential fallback: DATABASE_URL must come from the
+# environment (Neon connection string in .env / Railway variables).
+DB_URL = os.getenv("DATABASE_URL", "")
 MODEL_VERSION = os.getenv("GEE_MODEL_VERSION") or None
 
 DB_ENGINE = None
@@ -39,6 +39,8 @@ def _engine():
     if DB_ENGINE is None:
         from sqlalchemy import create_engine
 
+        if not DB_URL:
+            raise RuntimeError("DATABASE_URL env var is required (no hardcoded fallback)")
         DB_ENGINE = create_engine(DB_URL)
     return DB_ENGINE
 

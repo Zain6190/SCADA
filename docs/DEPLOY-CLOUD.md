@@ -1,14 +1,18 @@
-# Cloud deployment: Vercel (frontend) + Railway (API, scheduler) + Neon (DB)
+# Cloud deployment: Vercel (frontend) + Railway (API only) + Neon (DB) + local scheduler
 
 ```
 Browser ──► Vercel (static Next.js export, packages/dashboard)
                │  NEXT_PUBLIC_API_BASE_URL
                ▼
             Railway "api"        (Dockerfile → uvicorn, /health/live)
-            Railway "scheduler"  (same image → python -m scheduler.main)
                │  DATABASE_URL
                ▼
             Neon Postgres  (AWS us-east-2)
+               ▲
+               │  DATABASE_URL (direct endpoint, for advisory locks)
+            Local scheduler      (docker compose service "scheduler",
+                                  python -m scheduler.main) — SINGLE
+                                  ingestion owner, local only
 ```
 
 Config lives in the repo:
@@ -26,17 +30,27 @@ Config lives in the repo:
    - `DATABASE_URL`: Neon connection string (same as `.env`)
    - `JWT_SECRET`: a new long random value (never the default)
    - `JWT_ALGORITHM=HS256`, `JWT_EXPIRE_MINUTES=480`, `LOG_FORMAT=json`
+   - `API_BACKGROUND_INGESTION=false` — the cloud API must never ingest;
+     the local scheduler is the single ingestion owner.
+   - `ENVIRONMENT=railway` (shown by `/health/live` together with the
+     deployed commit SHA from `RAILWAY_GIT_COMMIT_SHA`)
 4. Settings → Healthcheck path `/health/live`, timeout `300` (first boot runs schema setup).
 5. Networking → Generate Domain. Check that `https://<domain>/health/live` returns `alive`.
 
-## 2. Railway: scheduler
+## 2. Scheduler: local only (decision 2026-12-25)
 
-1. Same project → New → GitHub repo → this repo again.
-2. Settings → Custom start command: `python -m scheduler.main`; restart policy Always; region US East.
-   (Railway no longer allows a per-service config file, so per-service settings live on the service.)
-3. Variables: same `DATABASE_URL` and `JWT_SECRET`, plus `ML_PIPELINE_ROOT=/ml-pipeline`.
-4. No domain is needed.
-5. **Stop the local scheduler** (`docker compose stop scheduler`) so two schedulers don't run against one database.
+There is **no Railway scheduler**. Ingestion runs only on the local
+machine (`docker compose up -d scheduler`, same image →
+`python -m scheduler.main`), writing to Neon; the Railway API only reads.
+Consequences:
+
+- Cloud data is exactly as fresh as the last local scheduler run — the UI
+  freshness/STALE labelling must say so honestly.
+- The local scheduler needs the Neon **direct** (non-pooler) endpoint in
+  `DATABASE_URL` so its advisory locks behave; GEE credentials stay local.
+- Before a demo, run one full local ingestion cycle and check timestamps.
+- Never run a second scheduler (cloud or another laptop) against the same
+  Neon database, and keep `API_BACKGROUND_INGESTION=false` on the API.
 
 ## 3. Vercel: frontend
 
@@ -61,11 +75,12 @@ Config lives in the repo:
 |---|---|
 | Frontend | https://ibcp-scada-dun.vercel.app (Vercel project `ibcp-scada`) |
 | API | https://api-production-6a534702.up.railway.app (Railway project `ibcp-scada`, service `api`, US East) |
-| Scheduler | Railway service `scheduler` (start command `python -m scheduler.main`) |
+| Scheduler | Local only (`docker compose` service `scheduler`); no Railway scheduler |
 | Database | Neon (AWS us-east-2) |
 
-The local `ibcp-scheduler` container is stopped, so the Railway scheduler is the only one running.
-Restart it locally only if the cloud one is stopped.
+The local scheduler is the single ingestion owner. If a Railway
+`scheduler` service still exists from the old setup, stop/delete it so
+two schedulers never run against one database.
 
 **Redeploying**
 - Frontend: **automatic**. The Vercel project is linked to GitHub with Root Directory

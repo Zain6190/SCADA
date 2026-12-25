@@ -3,6 +3,7 @@
 # Liveness: Process is running
 # Readiness: Database and migrations are ready
 # Pipeline Health: Last pipeline runs and scheduler status (admin only)
+import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
@@ -16,8 +17,24 @@ router = APIRouter(tags=["Health"])
 
 @router.get("/health/live")
 def liveness():
-    """Liveness probe - checks only that the process is running."""
-    return {"status": "alive"}
+    """Liveness probe - process is running; also reports which build this is.
+
+    Commit SHA / environment come from deploy-platform env vars so a stale
+    cloud deploy is visible at a glance. No secrets are exposed.
+    """
+    commit = (
+        os.environ.get("GIT_SHA")
+        or os.environ.get("RAILWAY_GIT_COMMIT_SHA")
+        or os.environ.get("VERCEL_GIT_COMMIT_SHA")
+        or None
+    )
+    environment = (
+        os.environ.get("ENVIRONMENT")
+        or os.environ.get("RAILWAY_ENVIRONMENT_NAME")
+        or os.environ.get("VERCEL_ENV")
+        or None
+    )
+    return {"status": "alive", "commit": commit, "environment": environment}
 
 
 @router.get("/health/ready")

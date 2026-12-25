@@ -7,8 +7,10 @@ import os
 import time
 import logging
 import socket
+import threading
 import uuid
 import zlib
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
 # Ensure the aquavision-service package root is on the path
@@ -81,16 +83,108 @@ def missing_irsa_dates(present: set, today: date, days: int = IRSA_CATCHUP_DAYS)
 
 
 def acquire_pipeline_lock(conn, pipeline_type: str) -> bool:
-    """Try to acquire an advisory lock for this pipeline type."""
+    """Try to acquire an advisory lock for this pipeline type on `conn`.
+
+    The lock is session-level: it belongs to the backend behind `conn` and
+    is only released by pg_advisory_unlock on that same backend (or when
+    the backend disconnects). Callers must therefore hold `conn` for the
+    whole job and never commit/return it to the pool mid-job -- that is
+    exactly how locks used to leak: the session committed, its connection
+    went back to the pool with the lock still held, and the later unlock
+    ran on a different backend and silently did nothing. Prefer the
+    pipeline_lock() context manager, which enforces this.
+    """
     lock_key = pipeline_lock_key(pipeline_type)
     result = conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": lock_key})
-    return result.scalar()
+    return bool(result.scalar())
 
 
-def release_pipeline_lock(conn, pipeline_type: str):
-    """Release the advisory lock."""
+def release_pipeline_lock(conn, pipeline_type: str) -> bool:
+    """Release the advisory lock; return True only if this backend held it."""
     lock_key = pipeline_lock_key(pipeline_type)
-    conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key})
+    result = conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key})
+    released = bool(result.scalar())
+    if not released:
+        logger.error(
+            "pg_advisory_unlock(%s) returned false: this connection did not "
+            "hold the lock (wrong backend or lock already released)",
+            pipeline_type,
+        )
+    return released
+
+
+def _lock_connection():
+    """Dedicated connection for holding an advisory lock for a whole job.
+
+    Checked out from the engine pool and held explicitly by pipeline_lock()
+    until the job ends; AUTOCOMMIT so no transaction (and no commit that
+    could return the connection to the pool) is ever involved.
+    """
+    from infrastructure.db.engine import engine
+
+    if engine is None:
+        raise RuntimeError("DATABASE_URL not configured")
+    return engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+
+
+@contextmanager
+def pipeline_lock(pipeline_type: str, connection_factory=None):
+    """Hold the pipeline advisory lock on a dedicated connection.
+
+    Yields True if the lock was acquired, False if another run holds it.
+    On exit the unlock result is checked/logged and the connection is
+    closed (closing also drops the lock server-side as a backstop).
+    Run-record writes must use a separate session, never this connection.
+    """
+    factory = connection_factory or _lock_connection
+    conn = factory()
+    acquired = False
+    try:
+        acquired = acquire_pipeline_lock(conn, pipeline_type)
+        yield acquired
+    finally:
+        try:
+            if acquired:
+                release_pipeline_lock(conn, pipeline_type)
+        finally:
+            conn.close()
+
+
+# --- honest run-status mapping (vocabulary: SUCCESS / PARTIAL_SUCCESS /
+#     SKIPPED / FAILED, as already used by pipeline_runs + frontend) ---
+
+def ingestion_run_status(result: dict) -> tuple:
+    """(status, reason) for an IRSA/FFD ingestion result dict.
+
+    stored=0 means the bulletin was a duplicate / nothing new arrived:
+    that is SKIPPED, not SUCCESS -- reporting SUCCESS hid stale data
+    behind a green run history.
+    """
+    if not isinstance(result, dict) or "error" in result or result.get("fetch_status") == "FAILED":
+        reason = (result or {}).get("error") if isinstance(result, dict) else None
+        return "FAILED", reason or "ingestion failed"
+    stored = result.get("stored", 0) or 0
+    if stored > 0:
+        return "SUCCESS", f"stored={stored} skipped={result.get('skipped', 0)}"
+    if result.get("duplicate"):
+        return "SKIPPED", "duplicate bulletin, no new rows stored"
+    return "SKIPPED", "no new rows stored (stored=0)"
+
+
+def training_run_status(trained: int, total: int) -> tuple:
+    """(status, reason) for a model-training run; 0 trained is a failure."""
+    if trained <= 0:
+        return "FAILED", f"0 of {total} models trained"
+    if trained < total:
+        return "PARTIAL_SUCCESS", f"{trained} of {total} models trained"
+    return "SUCCESS", f"{trained} models trained"
+
+
+def count_run_status(count: int, noun: str) -> tuple:
+    """(status, reason) for refresh jobs that report a row/asset count."""
+    if count and count > 0:
+        return "SUCCESS", f"{count} {noun}"
+    return "SKIPPED", f"0 {noun} (nothing refreshed)"
 
 
 def update_heartbeat():
@@ -116,6 +210,26 @@ def update_heartbeat():
         )
         session.execute(stmt)
         session.commit()
+
+
+def start_heartbeat_thread(stop_event: threading.Event, interval_seconds: int = 300):
+    """Heartbeat on its own thread so long jobs cannot starve it.
+
+    Previously the heartbeat was a scheduled job on the same single thread
+    as hour-long WAI/retrain jobs, so it routinely missed its own
+    <5-minute freshness threshold while a job was running.
+    """
+    def _loop():
+        while not stop_event.is_set():
+            try:
+                update_heartbeat()
+            except Exception as exc:
+                logger.warning("Heartbeat failed: %s", exc)
+            stop_event.wait(interval_seconds)
+
+    thread = threading.Thread(target=_loop, name="scheduler-heartbeat", daemon=True)
+    thread.start()
+    return thread
 
 
 def create_pipeline_run(conn, pipeline_type: str, trigger_type: str = "SCHEDULED") -> str:
@@ -158,6 +272,29 @@ def complete_pipeline_run(conn, run_id: str, status: str, error_message: str = N
     conn.commit()
 
 
+@contextmanager
+def locked_run(pipeline_type: str, run_type: str = None, trigger_type: str = "SCHEDULED"):
+    """Pipeline lock + run record, with the lock on its own connection.
+
+    Yields (session, run_id) when the lock was acquired; (None, None) when
+    another run holds it -- in that case no run row is created, so skipped
+    jobs never leave a RUNNING row behind. The yielded session (run-record
+    writes and job work) is separate from the lock connection, so commits
+    on it cannot return the lock's backend to the pool mid-job.
+    """
+    with pipeline_lock(pipeline_type) as acquired:
+        if not acquired:
+            logger.warning(
+                "Skipping %s - another run in progress (lock held elsewhere)",
+                pipeline_type,
+            )
+            yield None, None
+            return
+        with get_db_session() as session:
+            run_id = create_pipeline_run(session, run_type or pipeline_type, trigger_type)
+            yield session, run_id
+
+
 def job_ingest_irsa():
     """Download yesterday's IRSA PDF with pipeline locking."""
     from infrastructure.ingestion.irsa_downloader import auto_ingest_irsa
@@ -165,29 +302,25 @@ def job_ingest_irsa():
     pipeline_type = "IRSA"
     target = date.today() - timedelta(days=1)
     
-    with get_db_session() as conn:
-        # Try to acquire lock
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} ingestion - another run in progress")
+    with locked_run(pipeline_type) as (conn, run_id):
+        if conn is None:
             return
-        
-        run_id = create_pipeline_run(conn, pipeline_type)
         
         try:
             logger.info(f"Starting IRSA ingestion for {target}...")
             result = auto_ingest_irsa(target)
             
-            if "error" in result:
-                complete_pipeline_run(conn, run_id, "FAILED", result["error"])
-                logger.error(f"Ingestion failed: {result['error']}")
+            status, reason = ingestion_run_status(result)
+            complete_pipeline_run(conn, run_id, status, reason)
+            if status == "FAILED":
+                logger.error(f"IRSA ingestion failed: {reason}")
+            elif status == "SKIPPED":
+                logger.warning(f"IRSA ingestion skipped: {reason}")
             else:
-                complete_pipeline_run(conn, run_id, "SUCCESS")
-                logger.info(f"Ingestion OK: stored={result.get('stored', 0)}")
+                logger.info(f"IRSA ingestion OK: {reason}")
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"Ingestion error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 def job_ingest_ffd():
@@ -196,28 +329,25 @@ def job_ingest_ffd():
 
     pipeline_type = "FFD"
     
-    with get_db_session() as conn:
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} ingestion - another run in progress")
+    with locked_run(pipeline_type) as (conn, run_id):
+        if conn is None:
             return
-        
-        run_id = create_pipeline_run(conn, pipeline_type)
         
         try:
             logger.info("Starting FFD bulletin ingestion...")
             result = ingest_ffd_bulletin()
             
-            if result.get("fetch_status") == "FAILED":
-                complete_pipeline_run(conn, run_id, "FAILED", result.get("error"))
-                logger.error(f"FFD ingestion failed: {result.get('error')}")
+            status, reason = ingestion_run_status(result)
+            complete_pipeline_run(conn, run_id, status, reason)
+            if status == "FAILED":
+                logger.error(f"FFD ingestion failed: {reason}")
+            elif status == "SKIPPED":
+                logger.warning(f"FFD ingestion skipped: {reason}")
             else:
-                complete_pipeline_run(conn, run_id, "SUCCESS")
-                logger.info(f"FFD OK: stored={result.get('stored', 0)}")
+                logger.info(f"FFD ingestion OK: {reason}")
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"FFD ingestion error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 def job_train_models():
@@ -226,24 +356,23 @@ def job_train_models():
 
     pipeline_type = "ML"
     
-    with get_db_session() as conn:
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} training - another run in progress")
+    with locked_run(pipeline_type) as (conn, run_id):
+        if conn is None:
             return
-        
-        run_id = create_pipeline_run(conn, pipeline_type)
         
         try:
             logger.info("Starting ML model retraining...")
             results = train_all_assets(horizons=[7])
             trained = len([r for r in results if "error" not in r])
-            complete_pipeline_run(conn, run_id, "SUCCESS")
-            logger.info(f"Training complete: {trained} models trained")
+            status, reason = training_run_status(trained, len(results))
+            complete_pipeline_run(conn, run_id, status, reason)
+            if status == "SUCCESS":
+                logger.info(f"Training complete: {reason}")
+            else:
+                logger.error(f"Training {status}: {reason}")
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"Training error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
@@ -253,12 +382,9 @@ def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
     pipeline_type = "WAI_PIPELINE"
     ml_root = ML_ROOT
 
-    with get_db_session() as conn:
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type, trigger_type=trigger) as (conn, run_id):
+        if conn is None:
             return
-
-        run_id = create_pipeline_run(conn, pipeline_type, trigger)
 
         try:
             logger.info("Starting WAI pipeline (sync_indicators, predict_weekly, run_risk_alerts)...")
@@ -282,8 +408,6 @@ def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"WAI pipeline error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 def job_irsa_catchup():
@@ -301,11 +425,9 @@ def job_irsa_catchup():
     from infrastructure.ingestion.irsa_downloader import auto_ingest_irsa
 
     pipeline_type = "IRSA"
-    with get_db_session() as conn:
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.info("IRSA catch-up skipped - IRSA ingestion in progress")
+    with locked_run(pipeline_type, run_type="IRSA_CATCHUP", trigger_type="CATCHUP") as (conn, run_id):
+        if conn is None:
             return
-        run_id = create_pipeline_run(conn, "IRSA_CATCHUP", trigger_type="CATCHUP")
         try:
             today = date.today()
             present = {
@@ -348,14 +470,18 @@ def job_irsa_catchup():
             if latest is None or (today - latest).days > IRSA_STALE_AFTER_DAYS:
                 complete_pipeline_run(conn, run_id, "FAILED", f"WATCHDOG: IRSA data stale - {summary}")
                 logger.error(f"IRSA watchdog: data stale - {summary}")
+            elif unpublished:
+                complete_pipeline_run(conn, run_id, "PARTIAL_SUCCESS", summary)
+                logger.warning(f"IRSA catch-up partial: {summary}")
+            elif not filled:
+                complete_pipeline_run(conn, run_id, "SKIPPED", f"nothing to catch up - {summary}")
+                logger.info(f"IRSA catch-up: nothing missing - {summary}")
             else:
                 complete_pipeline_run(conn, run_id, "SUCCESS", summary)
                 logger.info(f"IRSA catch-up: {summary}")
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"IRSA catch-up error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 def job_wai_catchup():
@@ -405,36 +531,32 @@ def job_refresh_weather():
     """Refresh weather forecasts for all active assets (every 6 hours)."""
     pipeline_type = "WEATHER_REFRESH"
 
-    with get_db_session() as session:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-
-        run_id = create_pipeline_run(session, pipeline_type)
 
         try:
             from ml.features.weather_service import WeatherService
             ws = WeatherService(session)
             count = ws.refresh_all_assets()
-            complete_pipeline_run(session, run_id, "SUCCESS")
-            logger.info(f"Weather refresh complete: {count} forecast rows")
+            status, reason = count_run_status(count, "forecast rows")
+            complete_pipeline_run(session, run_id, status, reason)
+            if status == "SUCCESS":
+                logger.info(f"Weather refresh complete: {reason}")
+            else:
+                logger.warning(f"Weather refresh {status}: {reason}")
         except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
             logger.exception(f"Weather refresh error: {e}")
-        finally:
-            release_pipeline_lock(session, pipeline_type)
 
 
 def job_retrain_all_models():
     """Batch retrain all FloodPredictor + FloodClassifier models (Sunday 03:30 UTC)."""
     pipeline_type = "RETRAIN_ALL"
 
-    with get_db_session() as session:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-
-        run_id = create_pipeline_run(session, pipeline_type)
 
         try:
             import subprocess
@@ -452,20 +574,15 @@ def job_retrain_all_models():
         except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
             logger.exception(f"Batch retrain error: {e}")
-        finally:
-            release_pipeline_lock(session, pipeline_type)
 
 
 def job_validate_all_models():
     """Batch validate all models (Sunday 03:45 UTC)."""
     pipeline_type = "VALIDATE_ALL"
 
-    with get_db_session() as session:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-
-        run_id = create_pipeline_run(session, pipeline_type)
 
         try:
             import subprocess
@@ -483,20 +600,15 @@ def job_validate_all_models():
         except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
             logger.exception(f"Batch validation error: {e}")
-        finally:
-            release_pipeline_lock(session, pipeline_type)
 
 
 def job_register_models():
     """Refresh model registry + apply validation lifecycle transitions (Sunday 03:58 UTC)."""
     pipeline_type = "REGISTER_MODELS"
 
-    with get_db_session() as session:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-
-        run_id = create_pipeline_run(session, pipeline_type)
 
         try:
             import subprocess
@@ -514,20 +626,15 @@ def job_register_models():
         except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
             logger.exception(f"Model registry refresh error: {e}")
-        finally:
-            release_pipeline_lock(session, pipeline_type)
 
 
 def job_refresh_gee_features():
     """Fetch GEE rainfall/ET/NDVI features for active assets (daily 04:30 UTC)."""
     pipeline_type = "GEE_REFRESH"
 
-    with get_db_session() as session:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-
-        run_id = create_pipeline_run(session, pipeline_type)
 
         try:
             if not os.environ.get("GEE_PROJECT"):
@@ -545,73 +652,54 @@ def job_refresh_gee_features():
         except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
             logger.exception(f"GEE feature refresh error: {e}")
-        finally:
-            release_pipeline_lock(session, pipeline_type)
 
 
 def job_backfill_inflow():
     """Backfill missing inflow using physics after FFD ingestion."""
     pipeline_type = "backfill_inflow"
-    session = get_db_session()
-    run_id = create_pipeline_run(session, pipeline_type)
-    try:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.info("Backfill already running, skipping")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-        from scripts.backfill_inflow import backfill_all_assets
-        result = backfill_all_assets(session)
-        complete_pipeline_run(session, run_id, "SUCCESS", f"Backfilled: {result}")
-        logger.info(f"Inflow backfill complete: {result}")
-    except Exception as e:
-        complete_pipeline_run(session, run_id, "FAILED", str(e))
-        logger.exception(f"Inflow backfill error: {e}")
-    finally:
-        release_pipeline_lock(session, pipeline_type)
-        session.close()
+        try:
+            from scripts.backfill_inflow import backfill_all_assets
+            result = backfill_all_assets(session)
+            complete_pipeline_run(session, run_id, "SUCCESS", f"Backfilled: {result}")
+            logger.info(f"Inflow backfill complete: {result}")
+        except Exception as e:
+            complete_pipeline_run(session, run_id, "FAILED", str(e))
+            logger.exception(f"Inflow backfill error: {e}")
 
 
 def job_compute_accuracy():
     """Compute prediction accuracy by matching expired predictions to observations."""
     pipeline_type = "compute_accuracy"
-    session = get_db_session()
-    run_id = create_pipeline_run(session, pipeline_type)
-    try:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.info("Accuracy computation already running, skipping")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-        from scripts.compute_accuracy import compute_accuracy
-        result = compute_accuracy(session)
-        complete_pipeline_run(session, run_id, "SUCCESS", f"Accuracy: {result}")
-        logger.info(f"Accuracy computation complete: {result}")
-    except Exception as e:
-        complete_pipeline_run(session, run_id, "FAILED", str(e))
-        logger.exception(f"Accuracy computation error: {e}")
-    finally:
-        release_pipeline_lock(session, pipeline_type)
-        session.close()
+        try:
+            from scripts.compute_accuracy import compute_accuracy
+            result = compute_accuracy(session)
+            complete_pipeline_run(session, run_id, "SUCCESS", f"Accuracy: {result}")
+            logger.info(f"Accuracy computation complete: {result}")
+        except Exception as e:
+            complete_pipeline_run(session, run_id, "FAILED", str(e))
+            logger.exception(f"Accuracy computation error: {e}")
 
 
 def job_run_predictions():
     """Run prediction pipeline: predict → store → alert."""
     pipeline_type = "prediction_pipeline"
-    session = get_db_session()
-    run_id = None
-    try:
-        if not acquire_pipeline_lock(session, pipeline_type):
-            logger.info("Prediction pipeline already running, skipping")
+    with locked_run(pipeline_type) as (session, run_id):
+        if session is None:
             return
-        run_id = create_pipeline_run(session, pipeline_type)
-        from infrastructure.thresholds.engine import run_prediction_pipeline
-        result = run_prediction_pipeline(session)
-        complete_pipeline_run(session, run_id, "SUCCESS", f"Predictions: {result}")
-        logger.info(f"Prediction pipeline complete: {result}")
-    except Exception as e:
-        if run_id is not None:
+        try:
+            from infrastructure.thresholds.engine import run_prediction_pipeline
+            result = run_prediction_pipeline(session)
+            complete_pipeline_run(session, run_id, "SUCCESS", f"Predictions: {result}")
+            logger.info(f"Prediction pipeline complete: {result}")
+        except Exception as e:
             complete_pipeline_run(session, run_id, "FAILED", str(e))
-        logger.exception(f"Prediction pipeline error: {e}")
-    finally:
-        release_pipeline_lock(session, pipeline_type)
-        session.close()
+            logger.exception(f"Prediction pipeline error: {e}")
 
 
 def job_alert_sla_scan():
@@ -632,12 +720,9 @@ def job_collect_ot_series():
     """Refresh the Soft-OT daily replay corpus (daily 01:45 UTC)."""
     pipeline_type = "OT_COLLECT"
 
-    with get_db_session() as conn:
-        if not acquire_pipeline_lock(conn, pipeline_type):
-            logger.warning(f"Skipping {pipeline_type} - another run in progress")
+    with locked_run(pipeline_type) as (conn, run_id):
+        if conn is None:
             return
-
-        run_id = create_pipeline_run(conn, pipeline_type)
 
         try:
             import subprocess
@@ -659,8 +744,6 @@ def job_collect_ot_series():
         except Exception as e:
             complete_pipeline_run(conn, run_id, "FAILED", str(e))
             logger.exception(f"OT series collect error: {e}")
-        finally:
-            release_pipeline_lock(conn, pipeline_type)
 
 
 if __name__ == "__main__":
@@ -710,8 +793,8 @@ if __name__ == "__main__":
 
     schedule.every(1).hours.do(job_run_predictions)
 
-    # Heartbeat: every 5 minutes
-    schedule.every(5).minutes.do(update_heartbeat)
+    # Heartbeat runs on its own thread (see start_heartbeat_thread), not
+    # as a scheduled job starved by long-running jobs on this thread.
 
     # Alert workflow: SLA breaches / overdue instructions / auto-close (every 5 min)
     schedule.every(5).minutes.do(job_alert_sla_scan)
@@ -719,8 +802,8 @@ if __name__ == "__main__":
     logger.info(f"Scheduler started (instance: {INSTANCE_ID})")
     logger.info(f"Next run: {schedule.next_run()}")
 
-    # Initial heartbeat
-    update_heartbeat()
+    heartbeat_stop = threading.Event()
+    heartbeat_thread = start_heartbeat_thread(heartbeat_stop, interval_seconds=300)
 
     # Run once on startup
     logger.info("Running initial ingestion...")
@@ -732,9 +815,15 @@ if __name__ == "__main__":
     logger.info("Checking WAI pipeline freshness...")
     job_wai_catchup()
 
-    while True:
-        try:
-            schedule.run_pending()
-        except Exception as exc:
-            logger.exception(f"Scheduled job raised {exc}; scheduler loop continuing")
-        time.sleep(60)
+    try:
+        while True:
+            try:
+                schedule.run_pending()
+            except Exception as exc:
+                logger.exception(f"Scheduled job raised {exc}; scheduler loop continuing")
+            time.sleep(60)
+    except KeyboardInterrupt:
+        logger.info("Scheduler stopping (KeyboardInterrupt)")
+    finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=10)

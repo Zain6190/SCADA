@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     SOFT_OT_AUTO_TICK: bool = False
     SOFT_OT_TICK_SECONDS: int = 60
 
+    # API-instance background ingestion (IRSA/FFD loop inside main.py).
+    # Off by default and must stay off in the cloud: the local scheduler
+    # (scheduler/main.py) is the single ingestion owner. Every API instance
+    # running its own unlocked loop caused duplicate ingestion and advisory
+    # locks held by cloud connections blocking the local scheduler.
+    # Only turn this on for a lone local API with no scheduler running.
+    API_BACKGROUND_INGESTION: bool = False
+
+    # Deployment environment label surfaced by /health/live (e.g. local,
+    # railway). Never put secrets here.
+    ENVIRONMENT: str = ""
+
     # Schemas
     AQUAVISION_SCHEMA: str = "aquavision"
     SHARED_SCHEMA: str = "shared"

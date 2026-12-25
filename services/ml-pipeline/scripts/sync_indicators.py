@@ -39,9 +39,9 @@ from gee.build_labels import compute_wai, classify
 
 ML_ROOT = Path(__file__).resolve().parent.parent
 RAW_CSV = ML_ROOT / "Data" / "raw" / "region_features.csv"
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+# No hardcoded credential fallback: DATABASE_URL must come from the
+# environment (Neon connection string in .env / Railway variables).
+DB_URL = os.getenv("DATABASE_URL", "")
 SOURCE_VERSION = os.getenv("GEE_SOURCE_VERSION", "GEE-CHIRPS/ERA5-JRC-2026.8")
 MODEL_VERSION = os.getenv("GEE_WAI_VERSION", "composite-v1.0")
 # Set by the orchestrator when the source CSV could not be refreshed: rows are
@@ -55,6 +55,8 @@ _engine = None
 def engine():
     global _engine
     if _engine is None:
+        if not DB_URL:
+            raise RuntimeError("DATABASE_URL env var is required (no hardcoded fallback)")
         _engine = create_engine(DB_URL)
     return _engine
 
