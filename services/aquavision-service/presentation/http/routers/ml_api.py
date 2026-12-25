@@ -79,17 +79,22 @@ def _run_retrain():
 
 def _run_validation():
     """Run batch validation in a subprocess."""
-    try:
-        result = subprocess.run(
-            [sys.executable, "-c",
-             "import sys; sys.path.insert(0,'/app'); from scripts.validate_all_models import main; main()"],
-            capture_output=True, text=True, timeout=3600, cwd="/app"
-        )
-        logger.info(f"Validation completed: {result.stdout[-500:] if result.stdout else 'no output'}")
-        if result.returncode != 0:
-            logger.error(f"Validation failed: {result.stderr[-500:] if result.stderr else 'no error output'}")
-    except Exception as e:
-        logger.error(f"Validation exception: {e}")
+    import time
+    for attempt in range(1, 4):
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c",
+                 "import sys; sys.path.insert(0,'/app'); from scripts.validate_all_models import main; main()"],
+                capture_output=True, text=True, timeout=3600, cwd="/app"
+            )
+            logger.info(f"Validation completed: {result.stdout[-500:] if result.stdout else 'no output'}")
+            if result.returncode == 0:
+                return
+            logger.error(f"Validation failed (attempt {attempt}/3): {result.stderr[-500:] if result.stderr else 'no error output'}")
+        except Exception as e:
+            logger.error(f"Validation exception (attempt {attempt}/3): {e}")
+        if attempt < 3:
+            time.sleep(15)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────

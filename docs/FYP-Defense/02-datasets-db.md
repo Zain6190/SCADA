@@ -33,23 +33,23 @@ Schemas are assigned explicitly in the ORM layer,
 Schema migration is managed by Alembic (`services/aquavision-service/alembic/`,
 `migrations/`).
 
-## 3. Scale of live data (as of 2026-12-08)
+## 3. Scale of live data (as of 2026-10-06)
 
-Representative row counts from `.\scripts\Query-DB.ps1 -Tables`:
+Representative row counts from `.\scripts\Query-DB.ps1 -Tables` (growing tables —
+OT tag values, observations, pipeline runs, heartbeats — drift daily):
 
 | Table | Rows | Meaning |
 |-------|------|---------|
-| `aquavision.water_ot_tag_values` | 239,802 | Soft OT tag time-series (twin) |
+| `aquavision.water_ot_tag_values` | 272,646 | Soft OT tag time-series (twin) |
 | `aquavision.grdc_observations` | 88,298 | GRDC gauge global records |
-| `aquavision.water_observations` | 32,265 | main operational observation store |
-| `aquavision.weather_forecasts` | 19,208 | weather forecast rows |
-| `aquavision.gee_features` | 8,076 | Google Earth Engine features |
-| `aquavision.water_indicators_weekly` | 1,291 | weekly regional WAI indicators (63 fallback-labelled rows) |
-| `aquavision.surface_water_weekly` | 504 | 24 complete weeks A- 21 regions; 7 provinces + 14 districts |
-| `aquavision.pipeline_runs` | 195 | scheduler run history |
-| `aquavision.water_alerts` | 78 | alert records |
-| `aquavision.scheduler_heartbeats` | 97 | scheduler liveness history |
-| `shared.users` | 35 | portal accounts |
+| `aquavision.water_observations` | 32,187 | main operational observation store |
+| `aquavision.weather_forecasts` | 19,096 | weather forecast rows |
+| `aquavision.gee_features` | 7,705 | Google Earth Engine features |
+| `aquavision.water_indicators_weekly` | 1,249 | weekly regional WAI indicators |
+| `aquavision.pipeline_runs` | 159 | scheduler run history |
+| `aquavision.water_alerts` | 59 | alert records |
+| `aquavision.scheduler_heartbeats` | 106 | scheduler liveness history |
+| `shared.users` | 36 | portal accounts |
 
 Observations are typed by provenance (`source_authority`), live distribution:
 
@@ -57,11 +57,11 @@ Observations are typed by provenance (`source_authority`), live distribution:
 |--------|-------------|-------|------|
 | GLOFAS | 18,037 | 2022-01-02 | 2026-07-01 |
 | KAGGLE | 6,659 | 2022-01-04 | 2026-08-18 |
-| SOFT_OT | 6,201 | 2026-07-29 | 2026-09-26 |
+| SOFT_OT | 6,310 | 2026-07-29 | 2026-10-06 |
 | SYNTHETIC_HISTORICAL | 740 | 2026-05-20 | 2026-08-17 |
-| IRSA | 403 | 2026-07-22 | 2026-10-04 |
+| IRSA | 414 | 2026-07-22 | 2026-10-05 |
 | FFD/PMD | 20 | 2026-08-18 | 2026-08-20 |
-| SENSOR_API | 6 | 2026-08-21 | 2026-09-27 |
+| SENSOR_API | 7 | 2026-08-21 | 2026-10-06 |
 
 The core fact table `aquavision.water_observations` carries
 `asset_id, source_id, observed_at, water_level_ft, storage_volume, storage_percent,
@@ -74,8 +74,8 @@ source_content_hash` plus source lineage columns (publication time, parser versi
 |---------|----------|----------|
 | IRSA daily gauge PDFs | `services/aquavision-service/data/raw/irsa_pdfs/` | water-level ingestion |
 | Kaggle hydrology series | `services/aquavision-service/data/raw/real/kaggle/` | model training |
-| USGS RTU 15-min series | `services/aquavision-service/data/raw/real/usgs/usgs_rtu_real.csv` | RTU forecast models (3 sites, 59k–482k readings) |
-| HAI 23.05 ICS dataset | `data/raw/...` (`ml/artifacts/plc_metrics.json`: "HAI 23.05 (icsdataset/hai)") | PLC/OT attack detection (30 DI/DO + 56 AI/AO signals) |
+| USGS RTU 15-min series | exported from USGS NWIS on demand (`python -m infrastructure.ingestion.usgs_nwis --export-csv data/raw/real/usgs/rtu.csv`, see `ml/train_rtu_models.py:15-21`); the CSV is **not committed** — trained artifacts `ml/artifacts/rtu_metrics.json` are | RTU forecast models (3 sites, 59k–482k readings) |
+| HAI 23.05 ICS dataset | external corpus (`ml/artifacts/plc_metrics.json`: "HAI 23.05 (icsdataset/hai)"); **not committed** — metrics artifact is | PLC/OT attack detection (30 DI/DO + 56 AI/AO signals) |
 | GRDC / OSM / GEE | `data/raw/grdc/`, `data/raw/real/osm/`, `gee_features` | network topology, satellite features |
 | WAI feature dataset | `services/ml-pipeline/Data/features/dataset.csv` | regional WAI model training |
 
@@ -86,7 +86,8 @@ Historical observations also include controlled synthetic coverage
 ## 5. Ingestion paths
 
 New data enters the database through scheduler jobs (detailed in `03-scheduler.md`):
-IRSA PDF parsing (daily 01:30), FFD/PMD bulletin scraping (daily 01:00), weather refresh
+IRSA PDF parsing (daily 01:30), FFD/PMD bulletin scraping (daily 01:00), Soft-OT replay
+series collection (daily 01:45), weather refresh
 (6-hourly), Google Earth Engine feature refresh (daily 04:30), inflow backfill (02:00),
 plus manual/Soft-OT ingestion endpoints (`POST /water/operational/irsa/ingest`,
 `POST /water/operational/ffd/ingest`, `POST /water/sensors/ingest`).

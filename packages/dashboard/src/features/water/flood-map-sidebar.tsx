@@ -97,6 +97,7 @@ interface SidebarProps {
   showWarnings: boolean
   showRainfall: boolean
   showTerritories: boolean
+  showForecast: boolean
   onToggleLayer: (layer: keyof LayerState) => void
   regionAlerts: RegionAlert[]
   alertedPopulation: number
@@ -140,7 +141,7 @@ function Section({ title, icon, children, defaultOpen = true }: { title: string;
 
 export function FloodMapSidebar({
   timeSlider, onTimeSliderChange,
-  showRivers, showLabels, showWarnings, showRainfall, showTerritories,
+  showRivers, showLabels, showWarnings, showRainfall, showTerritories, showForecast,
   onToggleLayer,
   regionAlerts, alertedPopulation, selectedDistrict, selectedTerritory, onSelectDistrict,
   totalPopulation, totalBridges, totalHospitals, visibleSegments, totalSegments,
@@ -150,6 +151,7 @@ export function FloodMapSidebar({
 }: SidebarProps) {
   const layers: { key: keyof LayerState; label: string; state: boolean }[] = [
     { key: 'showTerritories', label: 'District Zones', state: showTerritories },
+    { key: 'showForecast', label: 'District Forecast', state: showForecast },
     { key: 'showRivers', label: 'River Geometry', state: showRivers },
     { key: 'showLabels', label: 'Asset Labels', state: showLabels },
     { key: 'showWarnings', label: 'FFD Alerts', state: showWarnings },
@@ -363,10 +365,14 @@ export function FloodMapSidebar({
               </p>
               {selectedTerritory.properties.source_asset_id ? (
                 <Link
-                  href={`/water/ot?asset=${selectedTerritory.properties.source_asset_id}`}
+                  href={
+                    selectedTerritory.properties.ot_device_id
+                      ? `/water/ot/${selectedTerritory.properties.ot_device_id}`
+                      : `/water/ot?asset=${selectedTerritory.properties.source_asset_id}`
+                  }
                   className="text-[11px] text-brand hover:underline"
                 >
-                  Open {selectedTerritory.properties.ot_device_code || 'Soft OT'} for this district
+                  Open {selectedTerritory.properties.ot_device_code || 'Soft OT'} HMI for this district
                 </Link>
               ) : null}
               {(selectedTerritory.properties.inside || []).length > 0 && (

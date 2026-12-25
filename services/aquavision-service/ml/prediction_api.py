@@ -19,21 +19,35 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _json_safe(value):
-    """Recursively convert numpy scalars/arrays so FastAPI can serialise them.
+def _json_safe(obj):
+    """Recursively convert numpy scalars/arrays to plain Python types.
 
-    Training metrics come back with numpy.float32/int64 values, which made
-    POST /ml/train fail with PydanticSerializationError (HTTP 500).
+    Training metrics carry numpy dtypes (float32 importances, np.bool_
+    flags) that pydantic cannot serialize into the train response;
+    non-finite floats (undefined AUC on single-class windows) are not
+    JSON-compliant either and become null.
     """
-    if isinstance(value, dict):
-        return {str(k): _json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(v) for v in value]
-    if hasattr(value, "tolist") and not isinstance(value, (str, bytes)):
-        return value.tolist()
-    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
-        return value.item()
-    return value
+    import math
+
+    try:
+        import numpy as np
+    except ImportError:
+        return obj
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, np.bool_):
+        return bool(obj)
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, np.floating):
+        obj = float(obj)
+    if isinstance(obj, np.ndarray):
+        return _json_safe(obj.tolist())
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
+    return obj
 
 
 def _regenerate_model_metadata():
@@ -62,6 +76,7 @@ class PredictionResponse(BaseModel):
     horizon_days: int
     predicted_level_ft: Optional[float]
     predicted_inflow: Optional[float] = None
+    predicted_outflow: Optional[float] = None
     predicted_discharge: Optional[float] = None
     lower_bound: Optional[float]
     upper_bound: Optional[float]
@@ -74,6 +89,8 @@ class PredictionResponse(BaseModel):
     feature_importance: dict
     target_field: str = "level"  # "level", "inflow", or "discharge"
     ci_method: Optional[str] = None  # interval provenance (quantile/residual/r2 band)
+    flood_probability: Optional[float] = None  # classifier P(flood at t+horizon)
+    highflow_probability: Optional[float] = None  # band share above high-flow gate
 
 
 class TrainRequest(BaseModel):
@@ -200,34 +217,36 @@ def _compute_predictions(asset_id: int, horizons: str, session: Session) -> List
         if X is None:
             return []
 
-        # Detect target field for this asset
-        from sqlalchemy import text
-        has_inflow = session.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid AND inflow_cusecs IS NOT NULL"),
-            {"aid": asset_id},
-        ).scalar()
-        total = session.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid"),
-            {"aid": asset_id},
-        ).scalar()
-        has_discharge = session.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid AND discharge_cusecs IS NOT NULL"),
-            {"aid": asset_id},
-        ).scalar()
+        # Concrete target from the canonical resolver (explicit map for
+        # reservoirs/rivers + data detection). The old inline 30%-coverage
+        # heuristic here drifted from training time and had no outflow
+        # branch, so reservoir models (target=outflow) were routed to the
+        # wrong response field.
+        from ml.targets import resolve_target_field
+        target_field = resolve_target_field(session, asset_id)
 
-        if has_inflow > total * 0.3:
-            target_field = "inflow"
-        elif has_discharge > total * 0.3:
-            target_field = "discharge"
-        else:
-            target_field = "level"
-
-        # For risk scoring: only use level thresholds if model predicts level
+        # Risk thresholds must match the target's unit — level (ft) from the
+        # threshold/asset rows, flow (cusecs) from water_asset_thresholds.
+        # outflow has no threshold column: risk stays unset (never mix units).
+        from infrastructure.db.models import WaterAssetThreshold
+        thr = session.query(WaterAssetThreshold).filter(
+            WaterAssetThreshold.asset_id == asset_id
+        ).first()
         warn_level = None
         danger_lvl = None
         if target_field == "level":
-            warn_level = float(asset.warning_level_ft) if asset.warning_level_ft else None
-            danger_lvl = float(asset.critical_level_ft) if asset.critical_level_ft else None
+            warn_level = float(
+                thr.warning_level_ft if thr and thr.warning_level_ft else asset.warning_level_ft or 0
+            ) or None
+            danger_lvl = float(
+                thr.critical_level_ft if thr and thr.critical_level_ft else asset.critical_level_ft or 0
+            ) or None
+        elif target_field == "inflow" and thr:
+            warn_level = float(thr.warning_inflow) if thr.warning_inflow else None
+            danger_lvl = float(thr.danger_inflow) if thr.danger_inflow else None
+        elif target_field == "discharge" and thr:
+            warn_level = float(thr.warning_discharge) if thr.warning_discharge else None
+            danger_lvl = float(thr.danger_discharge) if thr.danger_discharge else None
 
         horizon_list = [int(h.strip()) for h in horizons.split(",")]
         predictions = []
@@ -243,15 +262,63 @@ def _compute_predictions(asset_id: int, horizons: str, session: Session) -> List
                 danger_level=danger_lvl,
             )
             if pred:
-                predicted_value = pred.predicted_level_ft
+                # Route to the field the model actually populated; prefer
+                # the model's recorded target, else the resolved concrete one.
+                pred_target = pred.target_field
+                if pred_target not in ("level", "inflow", "outflow", "discharge"):
+                    pred_target = target_field
+                by_target = {
+                    "level": pred.predicted_level_ft,
+                    "inflow": pred.predicted_inflow,
+                    "outflow": pred.predicted_outflow,
+                    "discharge": pred.predicted_discharge,
+                }
+                predicted_value = by_target.get(pred_target)
+                if predicted_value is None:
+                    predicted_value = next(
+                        (
+                            v
+                            for v in (
+                                pred.predicted_discharge,
+                                pred.predicted_outflow,
+                                pred.predicted_inflow,
+                                pred.predicted_level_ft,
+                            )
+                            if v is not None
+                        ),
+                        None,
+                    )
+
+                flood_probability = None
+                try:
+                    from ml.models.flood_classifier import get_flood_probability
+                    flood_probability = get_flood_probability(session, asset_id, horizon)
+                except Exception as e:
+                    logger.debug("Classifier probability unavailable for asset %s h%s: %s", asset_id, horizon, e)
+
+                highflow_probability = None
+                try:
+                    from ml.models.flood_predictor import (
+                        band_highflow_probability,
+                        get_highflow_flow_threshold,
+                    )
+                    gate = get_highflow_flow_threshold(asset_id, horizon)
+                    if gate and gate[1] == pred_target:
+                        highflow_probability = band_highflow_probability(
+                            pred.lower_bound, pred.upper_bound, gate[0]
+                        )
+                except Exception as e:
+                    logger.debug("High-flow probability unavailable for asset %s h%s: %s", asset_id, horizon, e)
+
                 predictions.append(PredictionResponse(
                     asset_id=pred.asset_id,
                     asset_name=pred.asset_name,
                     prediction_date=pred.prediction_date,
                     horizon_days=pred.horizon_days,
-                    predicted_level_ft=predicted_value if target_field == "level" else None,
-                    predicted_inflow=predicted_value if target_field == "inflow" else None,
-                    predicted_discharge=predicted_value if target_field == "discharge" else None,
+                    predicted_level_ft=predicted_value if pred_target == "level" else None,
+                    predicted_inflow=predicted_value if pred_target == "inflow" else None,
+                    predicted_outflow=predicted_value if pred_target == "outflow" else None,
+                    predicted_discharge=predicted_value if pred_target == "discharge" else None,
                     lower_bound=pred.lower_bound,
                     upper_bound=pred.upper_bound,
                     risk_score=pred.risk_score,
@@ -261,8 +328,10 @@ def _compute_predictions(asset_id: int, horizons: str, session: Session) -> List
                     model_version=pred.model_version,
                     model_status=pred.model_status,
                     feature_importance=pred.feature_importance,
-                    target_field=target_field,
+                    target_field=pred_target,
                     ci_method=pred.ci_method,
+                    flood_probability=flood_probability,
+                    highflow_probability=highflow_probability,
                 ))
 
         return predictions
@@ -466,17 +535,17 @@ class FloodClassificationResponse(BaseModel):
 @router.get("/ml/flood-classification/{asset_id}", response_model=FloodClassificationResponse)
 def get_flood_classification(
     asset_id: int,
+    horizon: int = Query(7, description="Forecast horizon in days"),
     session: Session = Depends(get_session),
 ):
-    """Get flood probability classification for an asset."""
+    """Get flood probability classification for an asset at a horizon."""
     asset = session.get(WaterAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
 
-    from ml.models.flood_classifier import FloodClassifier
-    from pathlib import Path
+    from ml.models.flood_classifier import FloodClassifier, classifier_model_path
 
-    model_path = Path(__file__).parent.parent / "data" / "models" / f"flood_classifier_asset_{asset_id}.pkl"
+    model_path = classifier_model_path(asset_id, horizon)
 
     if not model_path.exists():
         return FloodClassificationResponse(
@@ -491,7 +560,7 @@ def get_flood_classification(
         )
 
     try:
-        clf = FloodClassifier.load(asset_id, model_path)
+        clf = FloodClassifier.load(asset_id, model_path, horizon)
 
         from sqlalchemy import text
         from infrastructure.db.engine import engine as sa_engine
@@ -499,11 +568,19 @@ def get_flood_classification(
         with sa_engine.connect() as conn:
             rows = conn.execute(
                 text("""
-                    SELECT observed_at, inflow_cusecs, outflow_cusecs,
-                           water_level_ft, discharge_cusecs
-                    FROM aquavision.water_observations
-                    WHERE asset_id = :asset_id
-                    AND inflow_cusecs IS NOT NULL
+                    SELECT COALESCE(inflow_cusecs, discharge_cusecs) AS inflow_cusecs,
+                           outflow_cusecs, water_level_ft, discharge_cusecs, observed_at
+                    FROM (
+                        SELECT *,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY observed_at::date
+                                   ORDER BY COALESCE(source_priority, 99), observed_at DESC
+                               ) AS rn
+                        FROM aquavision.water_observations
+                        WHERE asset_id = :asset_id
+                        AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
+                    ) ranked
+                    WHERE rn = 1
                     ORDER BY observed_at DESC
                     LIMIT 60
                 """),
@@ -549,10 +626,12 @@ def get_flood_classification(
 
 @router.post("/ml/flood-classification/train")
 def train_flood_classifiers():
-    """Train flood classifiers for all assets with sufficient data."""
+    """Train flood classifiers for all assets at every served horizon."""
     from ml.models.flood_classifier import train_all_classifiers
 
-    results = train_all_classifiers(horizon=7)
+    results = []
+    for horizon in (7, 14, 30):
+        results.extend(train_all_classifiers(horizon=horizon))
     trained = len([r for r in results if "error" not in r])
     _regenerate_model_metadata()
 

@@ -2,6 +2,8 @@
 
 // packages/dashboard/src/app/water/flood-map/page.tsx
 // AquaVision Flood Arrival Map - map left + sidebar right layout.
+import { Suspense, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Map } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
@@ -12,6 +14,15 @@ import { FloodMapSidebar } from '@/features/water/flood-map-sidebar'
 import { useFloodMapState } from '@/features/water/use-flood-map-state'
 
 export default function FloodMapPage() {
+  return (
+    <Suspense fallback={null}>
+      <FloodMapContent />
+    </Suspense>
+  )
+}
+
+function FloodMapContent() {
+  const search = useSearchParams()
   const {
     loading, calculating, error, degraded, impactReason,
     selectedAsset, setSelectedAsset,
@@ -21,11 +32,16 @@ export default function FloodMapPage() {
     displaySegments, totals, visibleSegments, arrivalNow, impactSummary,
     assets, ffdWarnings, floodClassifications,
     ffdMarkers,
-    territories, regionAlerts, selectedDistrict, selectedTerritory, alertedPopulation,
+    territories, regionAlerts, districtForecasts, selectedDistrict, selectedTerritory, alertedPopulation,
     setSelectedDistrict, newestObservedAt,
     scenarioBusy, scenarioMessage, runScenarioFault,
     streamStatus,
   } = useFloodMapState()
+
+  useEffect(() => {
+    const a = Number(search.get('asset') || 0)
+    if (a) setSelectedAsset(a)
+  }, [search, setSelectedAsset])
 
   return (
     <AppShell>
@@ -76,7 +92,9 @@ export default function FloodMapPage() {
                   showWarnings={layers.showWarnings}
                   showRainfall={layers.showRainfall}
                   showTerritories={layers.showTerritories}
+                  showForecast={layers.showForecast}
                   territories={territories}
+                  districtForecasts={districtForecasts}
                   selectedDistrict={selectedDistrict}
                   onDistrictClick={setSelectedDistrict}
                   arrivalNow={arrivalNow}
@@ -94,6 +112,7 @@ export default function FloodMapPage() {
                 showWarnings={layers.showWarnings}
                 showRainfall={layers.showRainfall}
                 showTerritories={layers.showTerritories}
+                showForecast={layers.showForecast}
                 onToggleLayer={toggleLayer}
                 regionAlerts={regionAlerts}
                 alertedPopulation={alertedPopulation}
@@ -143,6 +162,7 @@ export default function FloodMapPage() {
                   showWarnings={layers.showWarnings}
                   showRainfall={layers.showRainfall}
                   showTerritories={layers.showTerritories}
+                  showForecast={layers.showForecast}
                   onToggleLayer={toggleLayer}
                   regionAlerts={regionAlerts}
                   alertedPopulation={alertedPopulation}

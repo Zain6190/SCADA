@@ -38,12 +38,31 @@ logger = logging.getLogger(__name__)
 MODEL_DIR = Path(__file__).parent.parent.parent / "data" / "models"
 
 
-class FloodClassifier:
-    """Binary classifier: flood / no-flood for 7-day horizon."""
+def classifier_model_path(asset_id: int, horizon: int = 7) -> Path:
+    """Canonical artifact path for a classifier horizon.
 
-    def __init__(self, asset_id: int, asset_name: str = ""):
+    Horizon 7 keeps the legacy name (flood_classifier_asset_{id}.pkl) so
+    every existing 7-day caller keeps working; other horizons are suffixed.
+    """
+    if horizon == 7:
+        return MODEL_DIR / f"flood_classifier_asset_{asset_id}.pkl"
+    return MODEL_DIR / f"flood_classifier_asset_{asset_id}_h{horizon}.pkl"
+
+
+class FloodClassifier:
+    """Binary classifier: flood / no-flood for a forecast horizon."""
+
+    # Official bulletin statuses that count as a flood event
+    FLOOD_STATUSES = ("HIGH", "VERY_HIGH", "EXCEPTIONALLY_HIGH")
+    # Minimum known future flood_status DAYS before FFD labels are trusted;
+    # below this the percentile fallback is used (FFD history is sparse —
+    # row counts are inflated by multi-source frames: ~49 rows/day).
+    MIN_STATUS_LABELS = 50
+
+    def __init__(self, asset_id: int, asset_name: str = "", horizon: int = 7):
         self.asset_id = asset_id
         self.asset_name = asset_name
+        self.horizon = horizon
         self.model: Optional[GradientBoostingClassifier] = None
         self.feature_names: list[str] = []
         self.threshold: float = 0.5
@@ -91,29 +110,82 @@ class FloodClassifier:
         # Cross features
         features["inflow_x_month"] = features.get("inflow_lag_1", df[target_col]) * features.get("month", 1)
 
+        # pct_change divides by the previous value — zero-flow rows yield
+        # inf, which GradientBoosting rejects as float32 input. NaN lets
+        # the caller's valid_mask drop those rows instead of crashing.
+        features = features.replace([np.inf, -np.inf], np.nan)
+
         return features
 
-    def build_labels(self, df: pd.DataFrame, horizon: int = 7) -> pd.Series:
-        """Build binary flood labels.
+    def build_labels(
+        self,
+        df: pd.DataFrame,
+        horizon: int = 7,
+        train_fraction: float = 0.8,
+    ) -> pd.Series:
+        """Build binary flood labels (1 = flood at t+horizon, NaN = unknown).
 
-        Label = 1 if flood_status in future is HIGH/VERY_HIGH/EXCEPTIONALLY_HIGH
-        Label = 0 otherwise.
+        Horizon alignment is by DATE (observed_at + horizon days), not by
+        row offset — frames carry ~49 rows/day (multi-source), so a row
+        shift of 7 would look only hours ahead and drag FFD status rows
+        into the training window.
+
+        Priority:
+          1. Official FFD flood_status at the t+horizon date — used only
+             when that future status is known for >= MIN_STATUS_LABELS
+             distinct DAYS (row counts are meaningless here) AND yields
+             both classes.
+          2. Fallback: flow above the TRAINING-ERA 90th percentile. The
+             threshold is computed on the first `train_fraction` of
+             chronological DAYS only, so the test window can never leak
+             into its own threshold; rows whose future flow is unknown
+             (tail beyond the horizon) become NaN and are dropped.
         """
         target_col = "inflow_cusecs"
-        
-        # Use flood_status if available, otherwise use flow thresholds
-        if "flood_status" in df.columns:
-            future_status = df["flood_status"].shift(-horizon)
-            flood_statuses = ["HIGH", "VERY_HIGH", "EXCEPTIONALLY_HIGH"]
-            labels = future_status.isin(flood_statuses).astype(int)
-        else:
-            # Fallback: use flow percentile thresholds
-            future_flow = df[target_col].shift(-horizon)
-            # Flood if future flow is above 90th percentile
-            threshold = df[target_col].quantile(0.90)
-            labels = (future_flow > threshold).astype(int)
+        index = df.index
 
-        return labels
+        if "observed_at" in df.columns:
+            day = pd.DatetimeIndex(pd.to_datetime(df["observed_at"])).normalize()
+            future_day = day + pd.Timedelta(days=horizon)
+        else:
+            day = pd.Index(np.arange(len(df)))
+            future_day = day + horizon
+
+        day_series = pd.Series(day, index=index)
+        future_series = pd.Series(future_day, index=index)
+
+        if "flood_status" in df.columns:
+            status_by_day = {}
+            for d, s in zip(day, df["flood_status"]):
+                if pd.notna(s) and str(s).strip():
+                    status_by_day[d] = s
+            future_status = future_series.map(status_by_day)
+            known = future_status.notna() & (future_status.astype(str).str.len() > 0)
+            known_days = len(set(np.asarray(future_day)[known.to_numpy()]))
+            if known_days >= self.MIN_STATUS_LABELS:
+                # Official labels are authoritative even when degenerate
+                # (all-NORMAL / all-HIGH) — validation reports the missing
+                # class as no_positive/no_negative instead of silently
+                # switching label sources.
+                return future_status.isin(self.FLOOD_STATUSES).astype(float).where(known)
+
+        flow_by_day = {}
+        for d, v in zip(day, df[target_col]):
+            flow_by_day[d] = v
+        future_flow = future_series.map(flow_by_day)
+
+        days_unique = pd.unique(day)
+        n_train_days = max(int(len(days_unique) * train_fraction), 20)
+        if n_train_days < len(days_unique):
+            cutoff = days_unique[n_train_days]
+            train_mask = day_series < cutoff
+        else:
+            train_mask = day_series == day_series
+        threshold = df.loc[train_mask, target_col].quantile(0.90)
+        if pd.isna(threshold):
+            return pd.Series(np.nan, index=index)
+        labels = (future_flow > threshold).astype(float)
+        return labels.where(future_flow.notna())
 
     def train(
         self,
@@ -126,15 +198,16 @@ class FloodClassifier:
         Returns metrics dict.
         """
         logger.info(f"Training flood classifier for {self.asset_name} (horizon={horizon}d)")
+        self.horizon = horizon
 
         # Build features and labels
         features = self.build_features(df)
         labels = self.build_labels(df, horizon)
 
-        # Align and drop NaN
+        # Align and drop NaN (unknown-future rows carry NaN labels)
         valid_mask = features.notna().all(axis=1) & labels.notna()
         features = features[valid_mask]
-        labels = labels[valid_mask]
+        labels = labels[valid_mask].astype(int)
 
         if len(features) < 100:
             return {"error": f"Insufficient data: {len(features)} samples (need 100+)"}
@@ -150,6 +223,14 @@ class FloodClassifier:
         n_flood = y_train.sum()
         n_total = len(y_train)
         flood_ratio = n_flood / max(n_total, 1)
+
+        if n_flood == 0 or n_flood == n_total:
+            return {
+                "error": (
+                    f"single_class_labels: train window has floods="
+                    f"{int(n_flood)}/{n_total} — no gradient to learn"
+                )
+            }
 
         if flood_ratio < 0.3 and n_flood >= 5:
             try:
@@ -185,6 +266,10 @@ class FloodClassifier:
         try:
             auc = roc_auc_score(y_test, y_prob)
         except ValueError:
+            auc = 0.5
+        if not np.isfinite(auc):
+            # single-class test window (barrage drought stretch): AUC is
+            # undefined — sklearn returns nan here instead of raising
             auc = 0.5
 
         cm = confusion_matrix(y_test, y_pred)
@@ -268,14 +353,15 @@ class FloodClassifier:
         }
 
     def save(self, path: Optional[Path] = None):
-        """Save model to disk."""
+        """Save model to disk (path defaults to the horizon's canonical file)."""
         if path is None:
-            MODEL_DIR.mkdir(parents=True, exist_ok=True)
-            path = MODEL_DIR / f"flood_classifier_asset_{self.asset_id}.pkl"
+            path = classifier_model_path(self.asset_id, self.horizon)
+        path.parent.mkdir(parents=True, exist_ok=True)
 
         data = {
             "asset_id": self.asset_id,
             "asset_name": self.asset_name,
+            "horizon": self.horizon,
             "model": self.model,
             "feature_names": self.feature_names,
             "threshold": self.threshold,
@@ -287,15 +373,24 @@ class FloodClassifier:
         logger.info(f"Classifier saved to {path}")
 
     @classmethod
-    def load(cls, asset_id: int, path: Optional[Path] = None) -> "FloodClassifier":
+    def load(
+        cls,
+        asset_id: int,
+        path: Optional[Path] = None,
+        horizon: int = 7,
+    ) -> "FloodClassifier":
         """Load model from disk."""
         if path is None:
-            path = MODEL_DIR / f"flood_classifier_asset_{asset_id}.pkl"
+            path = classifier_model_path(asset_id, horizon)
 
         with open(path, "rb") as f:
             data = pickle.load(f)
 
-        clf = cls(asset_id=data["asset_id"], asset_name=data["asset_name"])
+        clf = cls(
+            asset_id=data["asset_id"],
+            asset_name=data["asset_name"],
+            horizon=data.get("horizon", horizon),
+        )
         clf.model = data["model"]
         clf.feature_names = data["feature_names"]
         clf.threshold = data["threshold"]
@@ -303,17 +398,22 @@ class FloodClassifier:
         return clf
 
 
-def get_flood_probability(session, asset_id: int) -> Optional[float]:
+def get_flood_probability(
+    session,
+    asset_id: int,
+    horizon: int = 7,
+) -> Optional[float]:
     """Latest classifier probability for an asset from recent observations.
 
-    Shared by the daily prediction pipeline (persisted on the 7-day forecast
-    row for shadow scoring); returns None when the model or data is missing.
+    Shared by the daily prediction pipeline (persisted on each horizon's
+    forecast row for shadow scoring) and the serving API; returns None when
+    the model or data is missing.
     """
     from decimal import Decimal
 
     from sqlalchemy import text
 
-    path = MODEL_DIR / f"flood_classifier_asset_{asset_id}.pkl"
+    path = classifier_model_path(asset_id, horizon)
     if not path.exists():
         return None
 
@@ -322,9 +422,17 @@ def get_flood_probability(session, asset_id: int) -> Optional[float]:
             SELECT observed_at,
                    COALESCE(inflow_cusecs, discharge_cusecs) AS inflow_cusecs,
                    outflow_cusecs, water_level_ft, discharge_cusecs
-            FROM aquavision.water_observations
-            WHERE asset_id = :asset_id
-            AND inflow_cusecs IS NOT NULL
+            FROM (
+                SELECT *,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY observed_at::date
+                           ORDER BY COALESCE(source_priority, 99), observed_at DESC
+                       ) AS rn
+                FROM aquavision.water_observations
+                WHERE asset_id = :asset_id
+                AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
+            ) ranked
+            WHERE rn = 1
             ORDER BY observed_at DESC
             LIMIT 60
         """),
@@ -342,7 +450,7 @@ def get_flood_probability(session, asset_id: int) -> Optional[float]:
             except Exception:
                 pass
 
-    clf = FloodClassifier.load(asset_id, path)
+    clf = FloodClassifier.load(asset_id, path, horizon)
     pred = clf.predict(df)
     if "error" in pred:
         return None
@@ -378,30 +486,37 @@ def train_all_classifiers(horizon: int = 7) -> list[dict]:
 
         logger.info(f"Training classifier for {asset_name}...")
 
-        # Load observations
+        # Load observations (with official FFD flood_status when available)
         with sa_engine.connect() as conn:
             rows = conn.execute(
                 text("""
-                    SELECT observed_at, 
-                           COALESCE(inflow_cusecs, discharge_cusecs) as inflow_cusecs,
-                           outflow_cusecs,
-                           water_level_ft, discharge_cusecs
-                    FROM aquavision.water_observations
-                    WHERE asset_id = :asset_id 
-                    AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
-                    ORDER BY observed_at
+                    SELECT wo.observed_at,
+                           COALESCE(wo.inflow_cusecs, wo.discharge_cusecs) as inflow_cusecs,
+                           wo.outflow_cusecs,
+                           wo.water_level_ft, wo.discharge_cusecs,
+                           (SELECT f.flood_status
+                              FROM aquavision.water_ffd_observations f
+                             WHERE f.asset_id = wo.asset_id
+                               AND f.observed_at = wo.observed_at::date
+                             ORDER BY f.id DESC LIMIT 1) AS flood_status
+                    FROM aquavision.water_observations wo
+                    WHERE wo.asset_id = :asset_id
+                    AND (wo.inflow_cusecs IS NOT NULL OR wo.discharge_cusecs IS NOT NULL)
+                    ORDER BY wo.observed_at
                 """),
                 {"asset_id": asset_id},
             ).mappings().all()
 
         if len(rows) < 200:
-            results.append({"asset": asset_name, "error": "insufficient data"})
+            results.append({"asset": asset_name, "horizon": horizon, "error": "insufficient data"})
             continue
 
         df = pd.DataFrame(rows)
-        # Convert Decimal/object columns to float
+        # Convert Decimal/object columns to float (flood_status stays text)
         from decimal import Decimal
         for col in df.columns:
+            if col == "flood_status":
+                continue
             if df[col].dtype == object:
                 try:
                     df[col] = df[col].apply(lambda x: float(x) if isinstance(x, (Decimal, int)) else x)
@@ -414,9 +529,7 @@ def train_all_classifiers(horizon: int = 7) -> list[dict]:
 
         if "error" not in metrics:
             clf.save()
-            results.append({"asset": asset_name, **metrics})
-        else:
-            results.append({"asset": asset_name, **metrics})
+        results.append({"asset": asset_name, "horizon": horizon, **metrics})
 
     return results
 

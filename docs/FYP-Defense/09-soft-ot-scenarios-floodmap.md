@@ -37,8 +37,10 @@ also fail-closes on a missing geographic scope. Tests:
 `tests/unit/test_ot_hmi_rbac.py` (8 cases).
 
 Safety invariant: commands are confined to the twin's own tables —
-`water_ot_tag_values` (239,802 rows), `water_ot_divergences` (2,464),
-`water_ot_process_days` (382), `water_ot_commands` (44), `water_ot_devices` (11) — and
+`water_ot_tag_values` (272,646 rows), `water_ot_divergences` (3,426),
+`water_ot_process_days` (491), `water_ot_commands` (64), `water_ot_devices` (11) —
+the tag/command/divergence tables grow with each scan tick and `process_days` gains a
+day from the daily 01:45 collection job — and
 every response repeats the SIMULATION banner (`ot.py:222, :235`).
 
 ## 2. Scenario modes and fault injection
@@ -67,9 +69,12 @@ series accumulates in `water_ot_divergences` and appears in the weekly report se
 day's outflow, the twin produces a human-readable note, e.g. *"Soft OT scenario release
 is {gap} cusecs below the IRSA day {date}"* (`ot_runtime/series.py:143-149`).
 
-UI: `/water/ot` — process view + fault buttons (front-end hook `runScenarioFault`,
-`packages/dashboard/src/features/water/...`), plus a live banner showing
-`scenario_assets` count vs official tracking.
+UI: `/water/ot` shows the process view and links into the Virtual HMI device page
+(`/water/ot/[id]`, setpoint/fault buttons via `waterApi.otSetpoint`/`otFault`,
+`features/water/api.ts:497, :543`); the flood map runs faults through the
+`runScenarioFault` hook (`features/water/use-flood-map-state.ts:362`, wired at
+`app/water/flood-map/page.tsx:127`); and `/water/command-center` shows the live
+`scenario_assets` count vs official tracking (`command-center/page.tsx:93`).
 
 ## 3. Flood map
 
@@ -97,7 +102,7 @@ curl.exe -s -X POST -H $A -H "Content-Type: application/json" http://localhost:8
        -d '{\"asset_id\":1,\"kind\":\"inflow_surge\"}'                # 2) inject
 curl.exe -s -H $A http://localhost:8100/water/ot/process-view        # 3) interlock/divergence visible
 curl.exe -s -H $A http://localhost:8100/water/flood-map/territory    # 4) repaint in SCENARIO
-.\scripts\Reset-OT-Demo.ps1                                          # 5) anchor + clear + verify TRACK
+curl.exe -s -X POST -H $A http://localhost:8100/water/ot/anchor      # 5) restore official state
 ```
 
 Open `http://localhost:3000/water/ot` and `http://localhost:3000/water/flood-map` to see
@@ -112,4 +117,4 @@ the same transitions visually.
   Guard declared once (`ot.py:36`) and covered by `tests/unit/test_ot_hmi_rbac.py`
   (8 cases, incl. fail-closed missing-scope and permission-denial audit logging).
 * Provenance stays honest: Soft-OT rows are stored under `source_authority = SOFT_OT`
-  (6,201 observations, 2026-07-29 → 2026-09-26), separate from IRSA/FFD official rows.
+  (6,310 observations, 2026-07-29 → 2026-10-06), separate from IRSA/FFD official rows.

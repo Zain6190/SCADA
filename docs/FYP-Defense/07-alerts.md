@@ -7,7 +7,7 @@ The platform produces three distinct alert families:
 | Family | Table | Produced by | Typical severity |
 |--------|-------|-------------|------------------|
 | Regional risk alerts (stress) | `aquavision.water_alerts` (59 rows) | weekly WAI pipeline + `run_risk_alerts.py` | Severe / Warning |
-| Operational threshold alerts | `aquavision.water_operational_alerts` (49 rows) | `POST /water/operational/evaluate` against per-asset thresholds | CRITICAL / WARNING / … |
+| Operational threshold alerts | `aquavision.water_operational_alerts` (52 rows, 2026-10-06; grows with each `evaluate` run) | `POST /water/operational/evaluate` against per-asset thresholds | CRITICAL / WARNING / … |
 | Anomaly scores (advisory) | not persisted | IsolationForest per asset (`EXPERIMENTAL`) | HIGH / MODERATE / LOW |
 
 Only the first two raise workflow items; anomalies are analyst aids (see `04-ml-models.md`).
@@ -47,20 +47,24 @@ Alert workflow router `presentation/http/routers/alert_workflow.py`:
 | Supervisor verifies or rejects / waives | `POST /water/instructions/{id}/verify|reject|waive` | `:653-684` |
 | Create synthetic test alert | `POST /water/alerts/test` | `:701` |
 
-Stress-alert shortcuts (`routers/stress_alerts.py`):
-`GET /water/stress-alerts` (`:48`), `POST /water/stress-alerts/{id}/ack` (`:96`),
-`POST /water/stress-alerts/{id}/resolve` (`:114`).
+Stress-alert shortcuts (`routers/stress_alerts.py`, both permission-guarded by
+`STRESS_ACK_GUARD` = `AQUAVISION_ACKNOWLEDGE_ALERT` — `401` anonymous, `403` viewer,
+live-verified 2026-10-06):
+`GET /water/stress-alerts` (`:51`), `POST /water/stress-alerts/{id}/ack` (`:99`),
+`POST /water/stress-alerts/{id}/resolve` (`:121`).
 
 Operational alert actions (`routers/operational.py`): investigate `:587`,
 escalate `:605`, ack `:623`, resolve `:654`; evaluation trigger `POST
 /water/operational/evaluate` `:773`.
 
-Every state change appends to `aquavision.water_alert_audit_log` (117 rows) — the
-timeline endpoint renders it, giving a defensible chain of custody.
+Every state change appends to `aquavision.water_alert_audit_log` (132 rows,
+2026-10-06) — the timeline endpoint renders it, giving a defensible chain of
+custody (verified live: CREATED → ACKNOWLEDGED → ASSIGNED → INSTRUCTION_ISSUED →
+ACCEPTED → IN_PROGRESS → REPORTED → VERIFIED → RESOLVED on one alert).
 
 ## 4. SLA enforcement
 
-`job_alert_sla_scan` runs every 5 minutes (`scheduler/main.py:519`, registered `:575`)
+`job_alert_sla_scan` runs every 5 minutes (`scheduler/main.py:519`, registered `:612`)
 and escalates alerts that have exceeded their response window (assigned → escalated →
 verified states tracked on the alert row: `assigned_to_user_id`, `escalated_to`,
 `verified_by_user_id`).

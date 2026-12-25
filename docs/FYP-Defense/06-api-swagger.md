@@ -7,8 +7,14 @@ endpoints are prefixed `/water` (`main.py:238`).
 ## 1. Authentication
 
 Every protected endpoint requires a JWT obtained from `POST /auth/login`
-(`presentation/http/routers/auth.py:131`, request model `LoginRequest` at `:48`,
-response `LoginResponse.access_token` at `:53-54`).
+(JSON; `presentation/http/routers/auth.py:184`, shared credential check
+`_perform_login` at `:130`, request model `LoginRequest` at `:49`, response
+`LoginResponse.access_token` at `:55`).
+
+`POST /auth/token` (`auth.py:195`) is the form-urlencoded twin
+(`OAuth2PasswordRequestForm` at `:199`, same 5/min rate limit) returning the same
+`LoginResponse` — it is the `tokenUrl` declared in `infrastructure/auth/rbac.py:18`,
+which makes the Swagger UI **Authorize** form-login flow work end-to-end.
 
 ```powershell
 $login = Invoke-RestMethod -Uri http://localhost:8100/auth/login -Method Post `
@@ -25,12 +31,22 @@ curl.exe -s -X POST http://localhost:8100/auth/login `
   -d '{\"username\":\"admin\",\"password\":\"admin123\"}'
 ```
 
-Demo account: `admin` / `admin123` (role `admin`; see `08-rbac.md`).
+Form login (same credentials, feeds Swagger's OAuth2 password flow):
+
+```powershell
+$login = Invoke-RestMethod -Uri http://localhost:8100/auth/token -Method Post `
+  -ContentType 'application/x-www-form-urlencoded' -Body 'username=admin&password=admin123'
+```
+
+Demo accounts: `admin` / `admin123` (role `admin`; see `08-rbac.md`) and
+`otviewer` / `Otviewer123` (role `viewer`, NATIONAL scope, only `AQUAVISION_READ` —
+`POST` the Soft OT commands as this user to demo `403`; password needs the
+uppercase letter because `POST /auth/admin/users` enforces password policy).
 
 ## 2. Representative endpoints (all tested live)
 
-The suite `.\scripts\Test-API.ps1` executes exactly this set (22 requests, all HTTP 200
-on the defence machine):
+The suite `.\scripts\Test-API.ps1` executes exactly this set (18 requests, all HTTP 200
+on 2026-10-05):
 
 | # | Domain | Request | Proves |
 |---|--------|---------|--------|
@@ -46,33 +62,12 @@ on the defence machine):
 | 10 | Anomaly | `GET /water/ml/anomalies/1/history?days=30` | point-level anomaly scores |
 | 11 | Model governance | `GET /water/ml/model-performance` | 99 registered model records |
 | 12 | Indicators | `GET /water/indicators?limit=5` | weekly WAI rows |
-| 13 | Surface water | `GET /water/surface-water` | weekly extent series, province/district rows, WAI context |
-| 14 | WAI trust | `GET /water/wai/today` | published WAI + snapshot provenance |
-| 15 | WAI validation | `GET /water/wai/validation` | scored forecasts, calibration, severity |
-| 16 | Regions | `GET /water/regions` | 21 regions |
-| 17 | Alerts | `GET /water/stress-alerts?limit=5` | computed stress alerts |
-| 18 | Alerts | `GET /water/alerts/queue` | workflow queue (assign/escalate state) |
-| 19 | Maps | `GET /water/flood-map/territory` | district flood classification |
-| 20 | Soft OT | `GET /water/ot/status` | twin mode, interlocks, scenario coverage |
-| 21 | Soft OT | `GET /water/ot/process-view` | per-asset mode/interlocks/divergence |
-| 22 | Sensors | `GET /water/sensors/status` | telemetry gateway status |
-
-Two read-only support endpoints feed the generated defence deck and are not counted in the 22-request smoke suite:
-`GET /water/demo/summary` (counts from the live DB) and `GET /water/wai/thresholds` (published WAI bands).
-
-### Surface-water contract
-
-`GET /water/surface-water` returns `latest_week` (latest complete week), `latest_observed_week`,
-`previous_week`, `surface_water_area_km2`, `surface_water_change_pct`, `partial_week`, `coverage`,
-`provinces`, `districts`, `series`, and `wai_context`.
-
-- Live coverage: **504 rows**, **24 weeks**, **21 regions** (7 provinces + 14 districts).
-- Headline week **2026-11-30** (latest complete): province-only total **33,053.57 km2**, prior week **58,676.06 km2**, **-43.67%**.
-- Current week **2026-12-07** is partial (`partial_week.observed_days = 2` of 7): **23,943.04 km2**. It is shown in the series but excluded from the headline and WoW comparison.
-- `coverage.last_week` is the latest observed week; `coverage.last_complete_week` and `coverage.is_partial_week` expose the distinction.
-- National KPI sums **province rows only**; district rows are 14 comparison rows and are not added again.
-- WAI context is latest (**2026-12-01**): mean **61.26**; 3 Severe, 5 Stressed, 7 Moderate, 6 Normal.
-- SPI is deferred in v1: only 7 of 21 regions have SPI-1/SPI-3, so it is not used as a headline signal.
+| 13 | Regions | `GET /water/regions` | 21 regions |
+| 14 | Alerts | `GET /water/stress-alerts?limit=5` | computed stress alerts |
+| 15 | Alerts | `GET /water/alerts/queue` | workflow queue (assign/escalate state) |
+| 16 | Maps | `GET /water/flood-map/territory` | district flood classification |
+| 17 | Soft OT | `GET /water/ot/status` | twin mode, interlocks, scenario coverage |
+| 18 | Sensors | `GET /water/sensors/status` | telemetry gateway status |
 
 ## 3. Curl examples (copy-paste)
 
@@ -106,9 +101,6 @@ curl.exe -s -H $A "http://localhost:8100/water/ml/anomalies/1/history?days=30"
 # 8) weekly indicators
 curl.exe -s -H $A "http://localhost:8100/water/indicators?limit=5"
 
-# 8b) surface-water extent + WAI drought context
-curl.exe -s -H $A http://localhost:8100/water/surface-water
-
 # 9) stress alerts
 curl.exe -s -H $A "http://localhost:8100/water/stress-alerts?limit=5"
 
@@ -135,20 +127,28 @@ Latency reference (local run, warm): health ~50 ms, overview ~1.3 s, predictions
 ## 4. Using Swagger UI
 
 1. Open **http://localhost:8100/docs**.
-2. Click **Authorize** (lock icon), enter `Bearer <token>` (or use the login request
-   first and paste the `access_token`).
+2. Click **Authorize** (lock icon); either flow works:
+   * **OAuth2 password** (`OAuth2PasswordBearer`, `tokenUrl: /auth/token`): enter
+     username `admin`, password `admin123`, **Authorize** — Swagger posts the form
+     to `POST /auth/token` and stores the JWT.
+   * **Bearer** (`HTTPBearer`): paste `Bearer <token>` (section 1) and **Authorize**.
 3. Expand any router (e.g. *ml_api*, *alert_workflow*, *ot*), **Try it out**, fill query
    parameters (`days=30`, `limit=5`), **Execute**.
 4. The response shows status, schema-validated body, and latency.
+5. Demo of the RBAC split: switch Authorize to `otviewer` / `Otviewer123`, **Try it
+   out** on `POST /water/ot/tick` → `403` (viewer lacks
+   `AQUAVISION_ACKNOWLEDGE_ALERT`); `GET /water/ot/status` still returns `200`.
 
 Mutating calls to demonstrate workflow (all reversible):
 `POST /water/stress-alerts/{id}/ack`, `POST /water/stress-alerts/{id}/resolve`,
 `POST /water/alerts/{id}/assign`, `POST /water/alerts/{id}/instructions`,
 `POST /water/ot/hmi/setpoint`, `POST /water/ot/hmi/fault` (scenario injection),
 `POST /water/sensors/ingest`.
-The four Soft OT command POSTs (`tick`, `anchor`, `hmi/setpoint`, `hmi/fault`) are
-permission-guarded server-side (`AQUAVISION_ACKNOWLEDGE_ALERT` — operator tier and
-above): `401` without a bearer token, `403` without the permission; GET reads stay open.
+The four Soft OT command POSTs (`tick`, `anchor`, `hmi/setpoint`, `hmi/fault`) **and**
+the stress-alert shortcuts (`stress-alerts/{id}/ack`, `stress-alerts/{id}/resolve`)
+are permission-guarded server-side (`AQUAVISION_ACKNOWLEDGE_ALERT` — operator tier
+and above): `401` without a bearer token, `403` without the permission; GET reads
+stay open.
 
 ## 5. Error and stream conventions
 
@@ -160,6 +160,6 @@ above): `401` without a bearer token, `403` without the permission; GET reads st
 ## 6. One-command verification
 
 ```powershell
-.\scripts\Test-API.ps1                  # read-only suite (22 requests)
+.\scripts\Test-API.ps1                  # read-only suite (18 requests)
 .\scripts\Test-API.ps1 -WithMutations   # + ack / setpoint / ingest
 ```

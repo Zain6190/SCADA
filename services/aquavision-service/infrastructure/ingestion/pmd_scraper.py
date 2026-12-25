@@ -68,11 +68,16 @@ class PMDScraper:
             headers={"User-Agent": "IBCP-SCADA/1.0 (water-data-ingestion)"},
         )
 
-    def fetch_bulletin_page(self) -> str:
-        """Fetch the main FFD bulletin page with retry logic."""
+    def fetch_bulletin_page(self, attempts: int = 3, wait_seconds: float = 60.0) -> str:
+        """Fetch the main FFD bulletin page with retry logic.
+
+        The scheduler path keeps the long 1/2/4-minute backoff; interactive
+        callers (the dashboard ingest button) pass attempts=1 or a short wait
+        so a transient network error cannot hang the request for minutes.
+        """
         @retry(
-            stop=stop_after_attempt(3),
-            wait=wait_exponential(multiplier=60, min=60, max=900),  # 1min, 2min, 4min
+            stop=stop_after_attempt(attempts),
+            wait=wait_exponential(multiplier=wait_seconds, min=wait_seconds, max=15 * wait_seconds),
             retry=retry_if_exception_type((httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException)),
             before_sleep=before_sleep_log(logger, logging.WARNING),
         )
@@ -80,7 +85,7 @@ class PMDScraper:
             resp = self.client.get(PMD_BULLETIN_URL)
             resp.raise_for_status()
             return resp.text
-        
+
         return _fetch_with_retry()
 
     def parse_flood_bulletin(self, html: str, target_date: date) -> List[PMDObservation]:

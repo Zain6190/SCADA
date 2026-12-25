@@ -85,16 +85,26 @@ class OtRuntime:
             for asset_id, plc in self.plcs.items():
                 spec = DEVICE_BY_ASSET[asset_id]
                 tank = self.plant.tanks[asset_id]
-                outflow = tank.outflow_cusecs
-                if asset_id in states and states[asset_id].get("outflow_cusecs") is None and states[asset_id].get(
-                    "discharge_cusecs"
-                ) is None:
+                outflow = None
+                level = None
+                if self.series_loaded:
+                    day = self._day_values(asset_id)
+                    if day is not None:
+                        outflow = day.outflow_cusecs
+                        if outflow is None:
+                            outflow = day.discharge_cusecs
+                        level = day.level_ft
+                if outflow is None:
+                    state = states.get(asset_id) or {}
+                    outflow = state.get("outflow_cusecs") or state.get("discharge_cusecs")
+                    level = state.get("water_level_ft") or state.get("gauge_level_ft")
+                if outflow is None:
                     continue
-                if asset_id not in hydro:
-                    continue
+                if level is None:
+                    level = tank.level_ft
                 gate = gate_from_outflow(
-                    outflow,
-                    tank.level_ft,
+                    float(outflow),
+                    float(level),
                     spec.dead_level_ft,
                     spec.normal_level_ft,
                     spec.max_outflow_cusecs,
@@ -378,13 +388,31 @@ class OtRuntime:
         return TickResult(sim_time=now, published=published, devices=device_rows)
 
     def _derived_gate(self, asset_id: int) -> Optional[float]:
-        day = self._day(asset_id)
+        day = self._day_values(asset_id)
         return None if day is None else day.gate_pct_derived
 
     def _day(self, asset_id: int) -> Optional[OfficialDay]:
         if self.cursor is None:
             return None
         return self._series.get(self.cursor, {}).get(asset_id)
+
+    def _day_values(self, asset_id: int) -> Optional[OfficialDay]:
+        day = self._day(asset_id)
+        if day is None:
+            return None
+        if day.level_ft is not None or day.inflow_cusecs is not None or day.outflow_cusecs is not None:
+            return day
+        if self.cursor is None:
+            return day
+        for observed_on in reversed(self._dates):
+            if observed_on >= self.cursor:
+                continue
+            prev = self._series.get(observed_on, {}).get(asset_id)
+            if prev is None:
+                continue
+            if prev.level_ft is not None or prev.inflow_cusecs is not None or prev.outflow_cusecs is not None:
+                return prev
+        return day
 
     def _official_at(self, day: OfficialDay) -> datetime:
         return datetime.combine(day.observed_on, time(12, 0), tzinfo=timezone.utc)
@@ -448,23 +476,24 @@ class OtRuntime:
                 continue
             official_at = self._official_at(day)
             quality_now = self._quality_now(official_at, now)
+            values = self._day_values(spec.asset_id) or day
             mode = self.modes.get(spec.asset_id, "TRACK")
             if spec.kind == "PLC" and mode == "TRACK":
-                mode = self._maybe_flip_track(spec.asset_id, day, dt_hours)
+                mode = self._maybe_flip_track(spec.asset_id, values, dt_hours)
             if spec.kind == "PLC" and mode == "SCENARIO":
-                reading, row, divergence = self._scenario_plc(spec, day, official_at, quality_now, dt_hours)
+                reading, row, divergence = self._scenario_plc(spec, values, official_at, quality_now, dt_hours)
                 if divergence:
                     divergences.append(divergence)
                     self.divergences[spec.asset_id] = divergence
             elif spec.kind == "RTU" and mode == "SCENARIO":
-                reading, row = self._scenario_rtu(spec, day, official_at, quality_now)
+                reading, row = self._scenario_rtu(spec, values, official_at, quality_now)
             else:
                 self.divergences.pop(spec.asset_id, None)
-                reading, row = self._track_reading(spec, day, official_at, quality_now)
+                reading, row = self._track_reading(spec, values, official_at, quality_now)
             published.append(reading)
             device_rows.append(row)
-            if day.level_ft is not None:
-                self._prev_level[spec.asset_id] = float(day.level_ft)
+            if values.level_ft is not None:
+                self._prev_level[spec.asset_id] = float(values.level_ft)
         return TickResult(
             sim_time=sim_time,
             published=published,
@@ -696,7 +725,7 @@ class OtRuntime:
     def process_view(self) -> List[Dict[str, Any]]:
         rows = []
         for spec in DEVICE_CATALOG:
-            day = self._day(spec.asset_id)
+            day = self._day_values(spec.asset_id)
             live = self.plant.as_ai(spec.asset_id)
             mode = self.modes.get(spec.asset_id, "TRACK")
             plc = self.plcs.get(spec.asset_id)
@@ -704,17 +733,10 @@ class OtRuntime:
             divergence = self.divergences.get(spec.asset_id)
             official_out = None if day is None else day.outflow_cusecs
             scenario_out = live["outflow_cusecs"] if mode == "SCENARIO" else official_out
-            reasons: List[str] = []
-            if divergence and divergence.get("reason") and divergence["reason"] != "hmi_setpoint":
-                reasons = [part for part in str(divergence["reason"]).split(",") if part]
-            if plc and plc.jammed:
-                reasons.append("actuator_jam")
-            if plc and plc.comms_down:
-                reasons.append("comms_loss_hold_last_output")
-            if rtu and rtu.comms_down:
-                reasons.append("comms_down")
-            if rtu and rtu.sensor_stuck:
-                reasons.append("sensor_stuck")
+            reasons = self._interlock_reasons(spec)
+            calc = None
+            if plc is not None and day is not None:
+                calc = self._calc_for(spec, day, plc)
             rows.append({
                 "asset_id": spec.asset_id,
                 "device_code": spec.device_code,
@@ -735,8 +757,57 @@ class OtRuntime:
                 "official_outflow": official_out,
                 "scenario_outflow": scenario_out,
                 "divergence": divergence,
+                "calc": calc,
             })
         return rows
+
+    def _interlock_reasons(self, spec) -> List[str]:
+        divergence = self.divergences.get(spec.asset_id)
+        plc = self.plcs.get(spec.asset_id)
+        rtu = self.rtus.get(spec.asset_id)
+        reasons: List[str] = []
+        if divergence and divergence.get("reason") and divergence["reason"] != "hmi_setpoint":
+            reasons = [part for part in str(divergence["reason"]).split(",") if part]
+        if plc and plc.jammed:
+            reasons.append("actuator_jam")
+        if plc and plc.comms_down:
+            reasons.append("comms_loss_hold_last_output")
+        if rtu and rtu.comms_down:
+            reasons.append("comms_down")
+        if rtu and rtu.sensor_stuck:
+            reasons.append("sensor_stuck")
+        return reasons
+
+    def _calc_for(self, spec, day: OfficialDay, plc: SoftPLC) -> Dict[str, Any]:
+        level = float(day.level_ft) if day.level_ft is not None else float(spec.normal_level_ft)
+        inflow = float(day.inflow_cusecs or 0.0)
+        offtake = float(day.canal_offtake_cusecs or 0.0)
+        dead = float(spec.dead_level_ft)
+        normal = float(spec.normal_level_ft)
+        head = min(1.5, max(0.0, level - dead) / max(1.0, normal - dead))
+        rated = outflow_from_gate(plc.gate_pos_pct, level, dead, normal, float(spec.max_outflow_cusecs))
+        barrage = spec.asset_id in BARRAGE_ASSET_IDS
+        available = max(0.0, inflow - offtake) if barrage else None
+        model_out = min(rated, available) if available is not None else rated
+        official_out = day.outflow_cusecs
+        return {
+            "level_ft": round(level, 2),
+            "head_factor": round(head, 3),
+            "gate_pos_pct": round(plc.gate_pos_pct, 3),
+            "gate_cmd_pct": round(plc.gate_cmd_pct, 3),
+            "dead_level_ft": dead,
+            "normal_level_ft": normal,
+            "max_outflow_cusecs": spec.max_outflow_cusecs,
+            "rated_cusecs": round(rated, 1),
+            "inflow_cusecs": inflow,
+            "canal_offtake_cusecs": offtake,
+            "available_cusecs": None if available is None else round(available, 1),
+            "barrage_capped": bool(available is not None and rated > available),
+            "model_outflow_cusecs": round(model_out, 1),
+            "official_outflow_cusecs": official_out,
+            "divergence_cusecs": None if official_out is None else round(model_out - float(official_out), 1),
+            "official_gate_pct": day.gate_pct_derived,
+        }
 
     def device_status(self) -> List[Dict[str, Any]]:
         rows = []
@@ -750,6 +821,7 @@ class OtRuntime:
                 "scan_ms": spec.scan_ms,
                 "mode": self.modes.get(spec.asset_id, "TRACK"),
                 "ai": ai,
+                "interlock_reasons": self._interlock_reasons(spec),
             }
             if spec.asset_id in self.rtus:
                 rtu = self.rtus[spec.asset_id]

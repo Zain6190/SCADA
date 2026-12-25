@@ -61,10 +61,11 @@ def _get_asset_id(db, canonical_name: str) -> int:
     return asset.id
 
 
-def ingest_ffd_bulletin(target_date: date = None) -> dict:
+def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> dict:
     """Full pipeline: scrape FFD → archive raw HTML → validate → match assets → store.
     
-    Returns summary dict with counts.
+    Returns summary dict with counts. `interactive` shortens the HTTP retry
+    backoff so the dashboard button cannot hang for minutes.
     """
     if target_date is None:
         target_date = date.today()
@@ -72,18 +73,38 @@ def ingest_ffd_bulletin(target_date: date = None) -> dict:
     # 1. Scrape FFD bulletin
     scraper = PMDScraper()
     try:
-        html = scraper.fetch_bulletin_page()
+        html = scraper.fetch_bulletin_page(
+            attempts=(1 if interactive else 3),
+            wait_seconds=(2.0 if interactive else 60.0),
+        )
         observations = scraper.parse_flood_bulletin(html, target_date)
         fetch_status = "SUCCESS"
     except Exception as e:
         logger.error(f"Failed to scrape FFD: {e}")
-        return {"error": str(e), "parsed": 0, "stored": 0, "skipped": 0, "invalid": 0, "fetch_status": "FAILED"}
+        return {
+            "date": str(target_date),
+            "error": str(e),
+            "parsed": 0,
+            "stored": 0,
+            "skipped": 0,
+            "invalid": 0,
+            "duplicate": False,
+            "fetch_status": "FAILED",
+        }
     finally:
         scraper.close()
     
     if not observations:
         logger.warning("No observations parsed from FFD bulletin")
-        return {"date": str(target_date), "parsed": 0, "stored": 0, "skipped": 0, "invalid": 0, "fetch_status": fetch_status}
+        return {
+            "date": str(target_date),
+            "parsed": 0,
+            "stored": 0,
+            "skipped": 0,
+            "invalid": 0,
+            "duplicate": False,
+            "fetch_status": fetch_status,
+        }
     
     # 2. Archive raw HTML
     content_hash = hashlib.sha256(html.encode()).hexdigest()

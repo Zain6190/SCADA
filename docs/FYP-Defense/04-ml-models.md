@@ -19,12 +19,13 @@
 ## 2. Flood prediction family (core contribution)
 
 * One regressor per asset **per horizon** — 11 assets × {3, 7, 14, 30} days = 44
-  `flood_predictor_*` models, plus 11 `flood_classifier_7` and 11 `high_flow_*` models,
+  `flood_predictor_*` models, plus 11 `flood_classifier_7` and 33 `high_flow_*`
+  (7/14/30-day × 11 assets) models,
   recorded in `services/aquavision-service/data/models/model_metadata.json`
   (generated `2026-10-03`, `model_version xgb-flood-v1.2`).
 * Features: lagged inflow/outflow, rolling maxima/minima, day-of-year, storage state
   (top importances per asset are stored with each model, e.g. Tarbela 7-day:
-  `inflow_roll_max_7 = 0.516`, `inflow_roll_max_14 = 0.219`).
+  `outflow = 0.335`, `outflow_lag_1d = 0.236`, `is_monsoon = 0.131`).
 * Training splits are time-ordered (train/test by date), never shuffled — avoids
   look-ahead leakage. Per-model record: `train_samples`, `test_samples`, `r2`, `mae`,
   `rmse`, `mape`, `feature_importance`.
@@ -57,7 +58,7 @@ Weekly regional Water-Aggregate Index modelling lives in `services/ml-pipeline/`
 
 * `gee/build_labels.py:29-36` — component weights; `:40-49` — severity classification.
 * `models/train_wai.py:53` — severity order `Normal → Moderate → Stressed → Severe → Critical`.
-* `scripts/predict_weekly.py:243-247` — band assignment for forecasts.
+* `scripts/predict_weekly.py:241-250` — band assignment for forecasts.
 * `scripts/run_risk_alerts.py:11-12` — alert rules (WAI < 25 → `WAI_CRITICAL`,
   WAI < 40 → `WAI_SEVERE`), writing `aquavision.water_alerts`.
 * Artifacts: `models/artifacts/wai_reg_xgb-v1.1.joblib`, `wai_clf_*.joblib`,
@@ -87,9 +88,9 @@ Manual triggers: `POST /water/ml/train` (per-asset), admin validation pages.
 ```powershell
 .\scripts\Show-Metrics.ps1          # every metric, no server required
 .\scripts\Test-API.ps1              # includes predictions v1/v2, anomaly summary/history
-python -m pytest tests -q           # 436 passed, 1 skipped (services/aquavision-service)
+python -m pytest tests -q           # 439 passed, 1 skipped (services/aquavision-service)
 ```
 
-Headline live numbers (2026-12-08 retrain): flood predictors average R² = 0.5235 across 44
+Headline live numbers (2026-10-05): flood predictors average R² = 0.4824 across 44
 models; Tarbela 3-day R² = 0.8663; RTU skill vs persistence 0.31/0.07/0.02 per site;
 PLC attack detector ROC-AUC = 0.7568. Full metric definitions in `05-metrics-formulas.md`.

@@ -7,10 +7,10 @@ The scheduler is a single-process Python program:
 * File: `services/aquavision-service/scheduler/main.py`
 * Library: the lightweight `schedule` package (`scheduler/main.py:38`) — chosen over
   APScheduler/Celery: no broker, no extra service, trivially inspectable in a defence demo.
-* Entry point: `if __name__ == "__main__"` block (`main.py:533`), started inside the
+* Entry point: `if __name__ == "__main__"` block (`main.py:568`), started inside the
   container as `python -m scheduler.main` (`docker-compose.yml:80`), sharing the API image
   so code and migrations never diverge.
-* Main loop (`main.py:590-595`):
+* Main loop (`main.py:627-632`):
 
 ```python
 while True:
@@ -31,16 +31,18 @@ Each job is wrapped so a single failure cannot kill the loop.
 | Release | `release_pipeline_lock` (`main.py:66-69`) | explicit unlock in `finally`-style paths |
 | Run ledger | `create_pipeline_run` (`main.py:97`) | every job writes a row to `aquavision.pipeline_runs` (status, duration, error, code version) |
 | Heartbeat | `update_heartbeat` (`main.py:72-78`) | upserts `aquavision.scheduler_heartbeats` every 5 minutes |
-| Missed-run catch-up | `job_wai_catchup` (`main.py:265-301`) | `schedule` has no misfire handling; after a container restart this job runs the WAI pipeline with `trigger="CATCHUP"` if the last run is stale |
+| Missed-run catch-up | `job_wai_catchup` (`main.py:265-305`) | `schedule` has no misfire handling; after a container restart this job runs the WAI pipeline with `trigger="CATCHUP"` if the last run is stale |
 
 ## 3. Job schedule (exact)
 
-Registrations are at `scheduler/main.py:535-575`:
+Registrations are at `scheduler/main.py:570-612`. **All times are container time
+(UTC — the containers do not set `TZ`; PKT = UTC+5)**:
 
-| Time (PKT) | Job | Function (line) | What it does |
+| Time (UTC) | Job | Function (line) | What it does |
 |-------------|-----|-----------------|--------------|
 | Daily 01:00 | `job_ingest_ffd` | `main.py:169` | scrape FFD/PMD bulletin |
 | Daily 01:30 | `job_ingest_irsa` | `main.py:137` | download/parse yesterday's IRSA PDF |
+| Daily 01:45 | `job_collect_ot_series` | `main.py:533` | refresh Soft-OT daily replay corpus (14-day window) |
 | Daily 02:00 | `job_backfill_inflow` | `main.py:456` | fill missing inflow series |
 | Daily 02:30 | `job_run_predictions` | `main.py:498` | run weekly prediction generation |
 | Daily 03:00 | `job_compute_accuracy` | `main.py:477` | compare forecasts vs observations |
@@ -55,7 +57,7 @@ Registrations are at `scheduler/main.py:535-575`:
 | Sun 03:58 | `job_register_models` | `main.py:394` | register validated models |
 | Sun 04:00 | `job_run_wai_pipeline` | `main.py:225` | full WAI pipeline via `subprocess` (locked) |
 
-On startup the scheduler immediately (`main.py:581-588`): writes a heartbeat, runs the
+On startup the scheduler immediately (`main.py:618-625`): writes a heartbeat, runs the
 initial IRSA ingestion, then checks WAI freshness.
 
 ## 4. Operational behaviour
@@ -77,5 +79,7 @@ initial IRSA ingestion, then checks WAI freshness.
 .\scripts\Query-DB.ps1 -Query "SELECT service_name, status, last_heartbeat_at FROM aquavision.scheduler_heartbeats ORDER BY last_heartbeat_at DESC LIMIT 3;"
 ```
 
-Observed: IRSA runs at 00:42/01:21/09:56 and FFD at 01:00 (SUCCESS), heartbeat
-`RUNNING` a few seconds old — the scheduler is live and on schedule.
+Observed (2026-10-05, UTC): IRSA runs at 00:42/01:21/09:56 and FFD at 01:00 (SUCCESS),
+heartbeat `RUNNING` a few seconds old — the scheduler is live and on schedule.
+(The FFD/IRSA daily jobs do not catch up after downtime; only the WAI pipeline does —
+see `job_wai_catchup`.)

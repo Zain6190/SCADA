@@ -73,13 +73,14 @@ for f in sorted(clf_dir.glob("flood_classifier_asset_*.pkl")):
         fi = dict(fi[:10])
     elif isinstance(fi, dict):
         fi = dict(sorted(fi.items(), key=lambda x: abs(x[1]), reverse=True)[:10])
+    _h = int(data.get("horizon", 7))
     results.append({
         "asset_id": data.get("asset_id", 0),
         "asset_name": _name(data.get("asset_id", 0), data.get("asset_name", "")),
         "model_type": "flood_classifier",
-        "model_status": _status("flood_classifier", data.get("asset_id", 0), 7, "EXPERIMENTAL"),
+        "model_status": _status("flood_classifier", data.get("asset_id", 0), _h, "EXPERIMENTAL"),
         "saved_at": data.get("saved_at"),
-        "horizon_days": 7,
+        "horizon_days": _h,
         "train_samples": metrics.get("train_samples"),
         "test_samples": metrics.get("test_samples"),
         "accuracy": metrics.get("accuracy"),

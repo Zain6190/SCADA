@@ -971,10 +971,16 @@ export default function IndicatorsPage() {
     : regions
 
   // Latest indicator week (the real, current WAI rows).
-  const { latestWeek, latestRows } = useMemo(() => {
-    if (!indicators?.length) return { latestWeek: '', latestRows: [] as WaterIndicator[] }
+  const { latestWeek, latestRows, latestQuality, latestWeekAgeDays } = useMemo(() => {
+    if (!indicators?.length) {
+      return { latestWeek: '', latestRows: [] as WaterIndicator[], latestQuality: '', latestWeekAgeDays: null as number | null }
+    }
     const week = indicators.map(i => i.week_start_date).sort().slice(-1)[0]
-    return { latestWeek: week, latestRows: indicators.filter(i => i.week_start_date === week) }
+    const rows = indicators.filter(i => i.week_start_date === week)
+    const qualities = Array.from(new Set(rows.map(r => (r.quality_status || r.data_quality || '').toUpperCase()).filter(Boolean)))
+    const quality = qualities.includes('PARTIAL') ? 'PARTIAL' : qualities.includes('VALID') ? 'VALID' : (qualities[0] || '')
+    const ageDays = Math.max(0, Math.round((Date.now() - new Date(week + 'T00:00:00Z').getTime()) / 86_400_000))
+    return { latestWeek: week, latestRows: rows, latestQuality: quality, latestWeekAgeDays: ageDays }
   }, [indicators])
 
   // Latest observed week across assets (freshness of the flow sections).
@@ -1035,6 +1041,15 @@ export default function IndicatorsPage() {
         {/* Freshness strip */}
         <div className="rounded-xl border border-line bg-surface px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-mono text-ink-subtle">
           <span>WAI week <span className="text-ink">{latestWeek || '—'}</span> · <span className="text-ink">{latestRows.length}</span> regions</span>
+          {latestQuality && (
+            <span
+              className={latestQuality === 'VALID' ? '' : 'text-warn'}
+              title="Indicator quality: PARTIAL means GEE rainfall/ET features were unavailable for that week, so the WAI uses the partial feature set."
+            >
+              WAI quality <span className="font-semibold">{latestQuality}</span>
+              {latestWeekAgeDays != null ? ` · ${latestWeekAgeDays}d old` : ''}
+            </span>
+          )}
           <span>Observed flows · week <span className="text-ink">{obsThrough || '—'}</span> · last obs <span className="text-ink">{lastObs || '—'}</span></span>
           <span>Predictions <span className="text-ink">{(predictions || []).length}</span> rows · model <span className="text-ink">{predictions?.[0]?.model_version || '—'}</span></span>
         </div>

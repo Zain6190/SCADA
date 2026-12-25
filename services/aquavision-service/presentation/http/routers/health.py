@@ -102,7 +102,10 @@ def pipeline_health(session: Session = Depends(get_session)):
         try:
             return session.execute(
                 select(PipelineRun)
-                .where(PipelineRun.pipeline_type == pipeline_type)
+                .where(
+                    PipelineRun.pipeline_type == pipeline_type,
+                    PipelineRun.status.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+                )
                 .order_by(PipelineRun.started_at.desc())
                 .limit(1)
             ).scalars().first()
@@ -111,6 +114,32 @@ def pipeline_health(session: Session = Depends(get_session)):
 
     last_irsa = last_run_of("IRSA")
     last_ffd = last_run_of("FFD")
+
+    irsa_data_hours = None
+    ffd_data_hours = None
+    try:
+        from datetime import date as date_type
+        from infrastructure.db.models import WaterObservation, WaterFFDObservation
+
+        latest_irsa = session.execute(
+            select(func.max(WaterObservation.observed_at)).where(
+                WaterObservation.source_authority == "IRSA"
+            )
+        ).scalar()
+        if latest_irsa is not None:
+            moment = latest_irsa
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            irsa_data_hours = round(
+                (datetime.now(timezone.utc) - moment).total_seconds() / 3600, 1
+            )
+        latest_ffd = session.execute(
+            select(func.max(WaterFFDObservation.observed_at))
+        ).scalar()
+        if latest_ffd is not None:
+            ffd_data_hours = round((date_type.today() - latest_ffd).days * 24.0, 1)
+    except Exception:
+        pass
 
     scheduler_status = "unknown"
     heartbeat_info = None
@@ -185,6 +214,8 @@ def pipeline_health(session: Session = Depends(get_session)):
         "data_freshness": {
             "irsa_hours": get_freshness(last_irsa),
             "ffd_hours": get_freshness(last_ffd),
+            "irsa_data_hours": irsa_data_hours,
+            "ffd_data_hours": ffd_data_hours,
         },
         "recent_runs": recent_runs,
         "summary": summary,

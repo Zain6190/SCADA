@@ -61,6 +61,10 @@ COOLDOWN_HOURS = {
     SEVERITY_CRITICAL: 0.17,  # 10 minutes
 }
 
+# ML high-flow outlook gate: alert when the share of the 7-day forecast
+# band above the high-flow model's 75th-percentile threshold reaches this.
+ML_HIGH_FLOW_PROBABILITY = 0.6
+
 
 # ─── Alert Types ────────────────────────────────────────────────────────────
 class AlertType:
@@ -73,6 +77,7 @@ class AlertType:
     HIGH_INFLOW_LOW_OUTFLOW = "HIGH_INFLOW_LOW_OUTFLOW"
     FORECAST_DANGER_24H = "FORECAST_DANGER_24H"
     FORECAST_DANGER_7D = "FORECAST_DANGER_7D"
+    ML_HIGH_FLOW = "ML_HIGH_FLOW"
     DATA_STALE = "DATA_STALE"
     HIGH_DISCHARGE = "HIGH_DISCHARGE"
     FFD_FLOOD_HIGH = "FFD_FLOOD_HIGH"
@@ -205,13 +210,13 @@ def _flood_classification(asset_id: int):
     flood_conf = None
     flood_rec = None
     try:
-        from ml.models.flood_classifier import FloodClassifier
+        from ml.models.flood_classifier import FloodClassifier, classifier_model_path
         from pathlib import Path
         from infrastructure.db.engine import engine as sa_engine
         import pandas as pd
         from decimal import Decimal
         
-        model_path = Path(__file__).parent.parent.parent / "data" / "models" / f"flood_classifier_asset_{asset_id}.pkl"
+        model_path = classifier_model_path(asset_id, 7)
         if model_path.exists():
             clf = FloodClassifier.load(asset_id, model_path)
             
@@ -1088,39 +1093,89 @@ def evaluate_asset(db: Session, asset_id: int) -> List[WaterOperationalAlert]:
 
 def check_prediction_alerts(db: Session, asset_id: int) -> List[WaterOperationalAlert]:
     """Check ML predictions against thresholds and generate forecast alerts.
-    
-    Runs after each prediction. If predicted level exceeds danger/critical
-    thresholds within the forecast horizon, creates FORECAST_DANGER alerts.
+
+    Runs after each prediction. Target-aware: compares the 7-day prediction
+    against warning/danger thresholds in the MODEL'S unit — level models
+    against ft columns, inflow/discharge models against cusecs columns,
+    resolved from the train-time target record (legacy 'auto' artifacts go
+    through ml/targets). outflow has no threshold column, so those assets
+    skip the unit-matched FORECAST checks instead of comparing cusecs to
+    feet — but every target still gets the model-internal ML_HIGH_FLOW
+    outlook check (gate in model units, alert at ML_HIGH_FLOW_PROBABILITY).
+    Dispatches notifications for new critical/warning forecast alerts, same
+    as the observation pipeline.
     """
     alerts = []
-    
+
     try:
-        from ml.models.flood_predictor import FloodPredictor
+        from ml.models.flood_predictor import (
+            FloodPredictor,
+            band_highflow_probability,
+            get_highflow_flow_threshold,
+        )
         from pathlib import Path
-        
+
         asset = db.get(WaterAsset, asset_id)
         if not asset:
             return []
-        
+
         threshold = _get_threshold(db, asset_id)
         if not threshold:
             return []
-        
+
         # Try 7-day prediction
         model_path = Path(__file__).parent.parent.parent / "models" / "flood_xgb" / f"{asset_id}_7.joblib"
         if not model_path.exists():
             return []
-        
+
         predictor = FloodPredictor()
         key = f"{asset_id}_7"
         if not predictor._load_model(key):
             return []
-        
-        # Get latest observation for prediction
+
+        # Get latest observation for prediction — any reading the model may
+        # build features from (inflow-only gate silenced discharge assets)
         obs = _get_latest_observation(db, asset_id)
-        if not obs or not obs.inflow_cusecs:
+        if not obs or not any(
+            (obs.inflow_cusecs, obs.outflow_cusecs, obs.discharge_cusecs, obs.water_level_ft)
+        ):
             return []
-        
+
+        # Concrete target of this model — recorded at train time; legacy
+        # 'auto' artifacts resolve through the canonical ml/targets map.
+        model_target = predictor.training_metrics.get(key, {}).get("target_field", "auto")
+        if model_target not in ("level", "inflow", "outflow", "discharge"):
+            from ml.targets import resolve_target_field
+            model_target = resolve_target_field(db, asset_id)
+
+        # Unit-matched thresholds chosen BEFORE predicting so risk_score in
+        # the result is scored against the same gate as the alert below.
+        # Float-cast: Numeric columns come back as Decimal and the risk
+        # scorer divides float/Decimal (TypeError swallowed by the guard).
+        if model_target == "level":
+            warn_level = float(threshold.warning_level_ft) if threshold.warning_level_ft is not None else None
+            danger_level = float(threshold.danger_level_ft) if threshold.danger_level_ft is not None else None
+            critical_level = float(threshold.critical_level_ft) if threshold.critical_level_ft is not None else None
+            unit = "ft"
+        elif model_target == "inflow":
+            warn_level = float(threshold.warning_inflow) if threshold.warning_inflow is not None else None
+            danger_level = float(threshold.danger_inflow) if threshold.danger_inflow is not None else None
+            critical_level = None
+            unit = "cusecs"
+        elif model_target == "discharge":
+            warn_level = float(threshold.warning_discharge) if threshold.warning_discharge is not None else None
+            danger_level = float(threshold.danger_discharge) if threshold.danger_discharge is not None else None
+            critical_level = None
+            unit = "cusecs"
+        else:
+            # outflow — no operator threshold column, so the unit-matched
+            # FORECAST checks are skipped; the model-internal high-flow
+            # check below still runs (its gate lives in model units).
+            warn_level = None
+            danger_level = None
+            critical_level = None
+            unit = "cusecs"
+
         # Build feature set for prediction
         from ml.features.feature_engineering import FloodFeatureBuilder
         builder = FloodFeatureBuilder(db)
@@ -1135,7 +1190,7 @@ def check_prediction_alerts(db: Session, asset_id: int) -> List[WaterOperational
 
         if X is None:
             return []
-        
+
         # Predict on latest row
         result = predictor.predict(
             asset_id=asset_id,
@@ -1143,74 +1198,99 @@ def check_prediction_alerts(db: Session, asset_id: int) -> List[WaterOperational
             X=X[-1:],
             feature_names=feature_names,
             horizon=7,
-            warning_level=threshold.warning_level_ft,
-            danger_level=threshold.danger_level_ft,
+            warning_level=warn_level,
+            danger_level=danger_level,
         )
         if not result:
             return []
-        
-        # Only check level thresholds if model predicts level (not inflow/discharge)
-        has_inflow_count = db.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid AND inflow_cusecs IS NOT NULL"),
-            {"aid": asset_id},
-        ).scalar()
-        total_count = db.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid"),
-            {"aid": asset_id},
-        ).scalar()
-        has_discharge_count = db.execute(
-            text("SELECT COUNT(*) FROM aquavision.water_observations WHERE asset_id = :aid AND discharge_cusecs IS NOT NULL"),
-            {"aid": asset_id},
-        ).scalar()
-        
-        # If model predicts inflow or discharge (not level), skip level threshold check
-        if has_inflow_count > total_count * 0.3:
-            return []  # Inflow model — no level thresholds to check
-        if has_discharge_count > total_count * 0.3 and has_inflow_count <= total_count * 0.3:
-            return []  # Discharge model — no level thresholds to check
-        
-        predicted_level = result.predicted_level_ft
-        if predicted_level is None:
+
+        predicted = {
+            "level": result.predicted_level_ft,
+            "inflow": result.predicted_inflow,
+            "outflow": result.predicted_outflow,
+            "discharge": result.predicted_discharge,
+        }.get(model_target)
+        if predicted is None:
             return []
-        
-        # Check against thresholds
-        now = dt.now(timezone.utc)
-        
-        if threshold.critical_level_ft and predicted_level >= threshold.critical_level_ft:
+
+        if critical_level and predicted >= critical_level:
             if not _open_alert_exists(db, asset_id, AlertType.FORECAST_DANGER_7D):
                 alert = _create_alert(
                     db=db,
                     asset_id=asset_id,
                     alert_type=AlertType.FORECAST_DANGER_7D,
                     severity=SEVERITY_CRITICAL,
-                    message=f"ML forecast: level predicted to reach {predicted_level:.0f} ft in 7 days (critical={threshold.critical_level_ft} ft)",
-                    triggered_value=predicted_level,
-                    threshold_value=threshold.critical_level_ft,
+                    message=(
+                        f"ML forecast: {model_target} predicted to reach "
+                        f"{predicted:,.0f} {unit} in 7 days "
+                        f"(critical={critical_level:,.0f} {unit})"
+                    ),
+                    triggered_value=predicted,
+                    threshold_value=critical_level,
                     alert_source="ML",
                     model_version=f"xgb_{asset_id}_7d",
                 )
                 alerts.append(alert)
-        elif threshold.danger_level_ft and predicted_level >= threshold.danger_level_ft:
+        elif danger_level and predicted >= danger_level:
             if not _open_alert_exists(db, asset_id, AlertType.FORECAST_DANGER_7D):
                 alert = _create_alert(
                     db=db,
                     asset_id=asset_id,
                     alert_type=AlertType.FORECAST_DANGER_7D,
                     severity=SEVERITY_WARNING,
-                    message=f"ML forecast: level predicted to reach {predicted_level:.0f} ft in 7 days (danger={threshold.danger_level_ft} ft)",
-                    triggered_value=predicted_level,
-                    threshold_value=threshold.danger_level_ft,
+                    message=(
+                        f"ML forecast: {model_target} predicted to reach "
+                        f"{predicted:,.0f} {unit} in 7 days "
+                        f"(danger={danger_level:,.0f} {unit})"
+                    ),
+                    triggered_value=predicted,
+                    threshold_value=danger_level,
                     alert_source="ML",
                     model_version=f"xgb_{asset_id}_7d",
                 )
                 alerts.append(alert)
-        
+
+        # High-flow outlook — gate stored in the high-flow model's own
+        # target units, so it also covers targets with no operator
+        # threshold column (outflow). Fires when the share of the 7-day
+        # forecast band above that gate reaches ML_HIGH_FLOW_PROBABILITY.
+        try:
+            hf_gate = get_highflow_flow_threshold(asset_id, 7)
+            if hf_gate and hf_gate[1] == model_target:
+                hf_probability = band_highflow_probability(
+                    result.lower_bound, result.upper_bound, hf_gate[0]
+                )
+                if hf_probability is not None and hf_probability >= ML_HIGH_FLOW_PROBABILITY:
+                    if not _open_alert_exists(db, asset_id, AlertType.ML_HIGH_FLOW):
+                        alert = _create_alert(
+                            db=db,
+                            asset_id=asset_id,
+                            alert_type=AlertType.ML_HIGH_FLOW,
+                            severity=SEVERITY_WARNING,
+                            message=(
+                                f"ML high-flow outlook: {hf_probability:.0%} chance "
+                                f"{model_target} reaches the high-flow gate "
+                                f"{hf_gate[0]:,.0f} {unit} within 7 days "
+                                f"(alerts at {ML_HIGH_FLOW_PROBABILITY:.0%})"
+                            ),
+                            triggered_value=round(hf_probability * 100, 1),
+                            threshold_value=ML_HIGH_FLOW_PROBABILITY * 100,
+                            alert_source="ML",
+                            model_version=f"xgb_{asset_id}_7d_hf",
+                        )
+                        alerts.append(alert)
+        except Exception as e:
+            logger.debug("High-flow outlook check failed for asset %s: %s", asset_id, e)
+
         if alerts:
             logger.info(f"ML prediction alerts: {len(alerts)} for {asset.canonical_name}")
-    
+            # Forecast alerts must notify like observation alerts do — this
+            # path previously created rows that nobody was ever told about.
+            _dispatch_notifications(db, alerts)
+
     except Exception as e:
         logger.warning(f"ML prediction alert check failed for asset {asset_id}: {e}")
-    
+
     return alerts
 
 
@@ -1227,6 +1307,7 @@ def store_prediction(
     model_version: str = None,
     horizon_days: int = 7,
     flood_probability: float = None,
+    highflow_probability: float = None,
 ):
     """Store an ML prediction in water_asset_forecasts for historical tracking."""
     from infrastructure.db.models import WaterAssetForecast
@@ -1244,6 +1325,7 @@ def store_prediction(
         predicted_outflow=predicted_outflow,
         predicted_discharge=predicted_discharge,
         flood_probability=flood_probability,
+        highflow_probability=highflow_probability,
         confidence=confidence,
         model_version=model_version or f"xgb_{asset_id}_{horizon_days}d",
         notes=f"Auto-persisted by threshold engine",
@@ -1300,13 +1382,6 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                     )
                     continue
 
-                try:
-                    from ml.models.flood_classifier import get_flood_probability
-                    flood_probability = get_flood_probability(db, asset.id)
-                except Exception as e:
-                    logger.debug("Classifier probability unavailable for %s: %s", asset.canonical_name, e)
-                    flood_probability = None
-
                 for horizon in [3, 7, 14, 30]:
                     key = f"{asset.id}_{horizon}"
                     model_path = Path(__file__).parent.parent.parent / "models" / "flood_xgb" / f"{key}.joblib"
@@ -1332,7 +1407,33 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                     )
                     if not result:
                         continue
-                    
+
+                    # Per-horizon classifier probability — models exist for
+                    # some horizons only, missing ones store None honestly.
+                    try:
+                        from ml.models.flood_classifier import get_flood_probability
+                        flood_probability = get_flood_probability(db, asset.id, horizon)
+                    except Exception as e:
+                        logger.debug("Classifier probability unavailable for %s h%s: %s", asset.canonical_name, horizon, e)
+                        flood_probability = None
+
+                    # High-flow readiness: share of this prediction's band
+                    # above the high-flow model's 75th-percentile gate,
+                    # compared only when both models predict the same field.
+                    highflow_probability = None
+                    try:
+                        from ml.models.flood_predictor import (
+                            band_highflow_probability,
+                            get_highflow_flow_threshold,
+                        )
+                        gate = get_highflow_flow_threshold(asset.id, horizon)
+                        if gate and gate[1] == result.target_field:
+                            highflow_probability = band_highflow_probability(
+                                result.lower_bound, result.upper_bound, gate[0]
+                            )
+                    except Exception as e:
+                        logger.debug("High-flow probability unavailable for %s h%s: %s", asset.canonical_name, horizon, e)
+
                     # Store the field the model actually predicts — a level-target
                     # model must never land in the flow columns and vice versa.
                     # (Legacy 'auto' models put their value in predicted_level_ft
@@ -1348,7 +1449,8 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                             confidence=100.0 - result.risk_score,
                             model_version=f"xgb_{asset.id}_{horizon}d",
                             horizon_days=horizon,
-                            flood_probability=flood_probability if horizon == 7 else None,
+                            flood_probability=flood_probability,
+                            highflow_probability=highflow_probability,
                         )
                     else:
                         from ml.targets import resolve_target_field
@@ -1364,7 +1466,8 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                             confidence=100.0 - result.risk_score,
                             model_version=f"xgb_{asset.id}_{horizon}d",
                             horizon_days=horizon,
-                            flood_probability=flood_probability if horizon == 7 else None,
+                            flood_probability=flood_probability,
+                            highflow_probability=highflow_probability,
                         )
                     total_stored += 1
                 
@@ -1470,7 +1573,7 @@ def evaluate_ot_process(rows: list, db: Session = None) -> dict:
                         db,
                         asset_id,
                         alert_type,
-                        item.get("severity") or "Watch",
+                        (item.get("severity") or SEVERITY_WATCH).upper(),
                         item.get("message") or alert_type,
                         alert_source="SOFT_OT",
                         rule_version="soft_ot_v1",

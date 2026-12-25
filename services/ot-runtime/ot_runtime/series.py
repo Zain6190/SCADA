@@ -164,7 +164,7 @@ def ot_alert_candidates(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
         asset_id = int(row["asset_id"])
         device = row.get("device_code") or f"asset-{asset_id}"
         official_on = row.get("official_on") or ""
-        reasons = list(row.get("interlock_reasons") or [])
+        reasons = list(dict.fromkeys(row.get("interlock_reasons") or []))
         mode = row.get("mode") or "TRACK"
         if reasons:
             found.append({
@@ -186,13 +186,18 @@ def ot_alert_candidates(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if mode == "SCENARIO":
             official = row.get("official_outflow")
             scenario = row.get("scenario_outflow")
+            ot = row.get("ot") or {}
+            gate = ot.get("gate_cmd_pct") if ot.get("gate_cmd_pct") is not None else ot.get("gate_pos_pct")
+            gate_part = f" Gate setpoint {gate:.0f}%." if gate is not None else ""
+            official_txt = f"{official:.0f}" if official is not None else "n/a"
+            scenario_txt = f"{scenario:.0f}" if scenario is not None else "n/a"
             found.append({
                 "asset_id": asset_id,
                 "alert_type": "OT_SCENARIO",
-                "severity": "Watch",
+                "severity": "WATCH",
                 "message": (
-                    f"{device} is in scenario on {official_on}. "
-                    f"Official outflow {official} cusecs, scenario outflow {scenario} cusecs."
+                    f"{device} is in scenario on {official_on}.{gate_part} "
+                    f"Official outflow {official_txt} cusecs, scenario outflow {scenario_txt} cusecs."
                 ),
                 "active": True,
             })

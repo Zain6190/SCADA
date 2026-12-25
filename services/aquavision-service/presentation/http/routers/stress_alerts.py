@@ -11,10 +11,13 @@ from pydantic import BaseModel
 from sqlalchemy import select, desc, and_, func
 from sqlalchemy.orm import Session
 
+from infrastructure.auth.rbac import require_permissions
 from infrastructure.db.engine import get_session
 from infrastructure.db.models import WaterAlert, Region
 
 router = APIRouter()
+
+STRESS_ACK_GUARD = require_permissions("AQUAVISION_ACKNOWLEDGE_ALERT")
 
 
 class StressAlertResponse(BaseModel):
@@ -93,7 +96,11 @@ def list_stress_alerts(
     return results
 
 
-@router.post("/stress-alerts/{alert_id}/ack", response_model=StressAlertResponse)
+@router.post(
+    "/stress-alerts/{alert_id}/ack",
+    response_model=StressAlertResponse,
+    dependencies=[Depends(STRESS_ACK_GUARD)],
+)
 def ack_stress_alert(
     alert_id: int,
     body: AckRequest,
@@ -111,7 +118,11 @@ def ack_stress_alert(
     return _to_response(alert, session)
 
 
-@router.post("/stress-alerts/{alert_id}/resolve", response_model=StressAlertResponse)
+@router.post(
+    "/stress-alerts/{alert_id}/resolve",
+    response_model=StressAlertResponse,
+    dependencies=[Depends(STRESS_ACK_GUARD)],
+)
 def resolve_stress_alert(
     alert_id: int,
     body: AckRequest,

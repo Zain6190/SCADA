@@ -35,6 +35,7 @@ export interface WaterIndicator {
   source_observed_at?: string | null
   last_validated_at?: string | null
   quality_status?: string | null
+  is_complete_period?: boolean | null
 }
 
 export interface WaterPrediction {
@@ -439,6 +440,9 @@ export interface FFDIngestResult {
   parsed: number
   stored: number
   skipped: number
+  invalid?: number
+  duplicate?: boolean
+  fetch_status?: string | null
   error?: string | null
 }
 
@@ -449,6 +453,7 @@ export interface MLPrediction {
   horizon_days: number
   predicted_level_ft?: number | null
   predicted_inflow?: number | null
+  predicted_outflow?: number | null
   predicted_discharge?: number | null
   lower_bound?: number | null
   upper_bound?: number | null
@@ -460,6 +465,9 @@ export interface MLPrediction {
   model_status: string
   feature_importance: Record<string, number>
   target_field?: string
+  ci_method?: string | null
+  flood_probability?: number | null
+  highflow_probability?: number | null
 }
 
 export interface MLTrainResult {

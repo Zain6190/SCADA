@@ -1063,6 +1063,9 @@ class FFDIngestResponse(BaseModel):
     parsed: int
     stored: int
     skipped: int
+    invalid: int = 0
+    duplicate: bool = False
+    fetch_status: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -1123,7 +1126,7 @@ def trigger_ffd_ingest(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
     
-    result = ingest_ffd_bulletin(d)
+    result = ingest_ffd_bulletin(d, interactive=True)
     return FFDIngestResponse(**result)
 
 
@@ -1150,13 +1153,16 @@ class FFDMarkerResponse(BaseModel):
 @router.get("/operational/ffd/markers", response_model=List[FFDMarkerResponse])
 def get_ffd_markers(session: Session = Depends(get_session)):
     """Get latest FFD observations as map markers for the flood map layer."""
+    from datetime import date as date_type, timedelta
     from infrastructure.db.models import WaterFFDObservation, WaterAsset
 
+    recent_cutoff = date_type.today() - timedelta(days=7)
     subq = (
         select(
             WaterFFDObservation.station_name,
             func.max(WaterFFDObservation.id).label("max_id"),
         )
+        .where(WaterFFDObservation.observed_at >= recent_cutoff)
         .group_by(WaterFFDObservation.station_name)
         .subquery()
     )

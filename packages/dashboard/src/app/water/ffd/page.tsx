@@ -45,11 +45,11 @@ export default function FFDPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [ingesting, setIngesting] = useState(false)
-  const [lastIngest, setLastIngest] = useState<string | null>(null)
+  const [lastIngest, setLastIngest] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
-  const fetchData = async () => {
+  const fetchData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const data = await waterApi.getFFDObservations()
       setObservations(data)
       setError(null)
@@ -60,14 +60,39 @@ export default function FFDPage() {
     }
   }
 
-  useEffect(() => { fetchData() }, [])
+  useEffect(() => {
+    fetchData()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !ingesting) fetchData(true)
+    }, 60_000)
+    return () => clearInterval(timer)
+  }, [ingesting])
 
   const handleIngest = async () => {
     try {
       setIngesting(true)
+      setError(null)
       const result = await waterApi.triggerFFDIngest()
-      setLastIngest(`Ingested ${result.stored} observations for ${result.date}`)
-      await fetchData()
+      if (result.error) {
+        setError(`FFD ingest failed: ${result.error}`)
+      } else if (result.parsed === 0) {
+        setLastIngest({
+          tone: 'warn',
+          text: `The ${result.date} bulletin returned no stations — the source page layout may have changed.`,
+        })
+      } else if (result.duplicate || result.stored === 0) {
+        setLastIngest({
+          tone: 'warn',
+          text: `The ${result.date} bulletin is already on record (${result.parsed} stations parsed, nothing new to store).`,
+        })
+      } else {
+        const skippedNote = result.skipped ? `, ${result.skipped} already on record` : ''
+        setLastIngest({
+          tone: 'ok',
+          text: `Stored ${result.stored} new observations for ${result.date} (${result.parsed} stations parsed${skippedNote}).`,
+        })
+      }
+      await fetchData(true)
     } catch (e: any) {
       setError(e.message)
     } finally {
@@ -108,7 +133,15 @@ export default function FFDPage() {
         />
 
         {lastIngest && (
-          <div className="rounded-xl border border-ok/25 bg-ok-soft p-4 text-sm text-ok">{lastIngest}</div>
+          <div
+            className={`rounded-xl border p-4 text-sm ${
+              lastIngest.tone === 'ok'
+                ? 'border-ok/25 bg-ok-soft text-ok'
+                : 'border-warn/25 bg-warn-soft text-warn'
+            }`}
+          >
+            {lastIngest.text}
+          </div>
         )}
 
         {error && <ErrorState title="Failed to load FFD data" message={error} onRetry={fetchData} />}

@@ -39,18 +39,25 @@ export default function SensorsPage() {
   const [otDevices, setOtDevices] = useState<any[]>([])
 
   useEffect(() => {
-    Promise.all([
-      fetch(`${API}/water/sensors/status`).then(r => r.json()),
-      fetch(`${API}/water/sensors/assets`).then(r => r.json()),
-    ]).then(([s, a]) => {
-      setStatus(s)
-      setAssets(a)
-      setLoading(false)
-    }).catch(e => {
-      setError(e.message)
-      setLoading(false)
-    })
-    fetch(`${API}/water/ot/devices`).then(r => r.ok ? r.json() : []).then(setOtDevices).catch(() => setOtDevices([]))
+    const loadAll = () => {
+      Promise.all([
+        fetch(`${API}/water/sensors/status`).then(r => r.json()),
+        fetch(`${API}/water/sensors/assets`).then(r => r.json()),
+      ]).then(([s, a]) => {
+        setStatus(s)
+        setAssets(a)
+        setLoading(false)
+      }).catch(e => {
+        setError(e.message)
+        setLoading(false)
+      })
+      fetch(`${API}/water/ot/devices`).then(r => r.ok ? r.json() : []).then(setOtDevices).catch(() => setOtDevices([]))
+    }
+    loadAll()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadAll()
+    }, 60_000)
+    return () => clearInterval(timer)
   }, [])
 
   const sendTestReading = async () => {

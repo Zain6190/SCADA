@@ -94,13 +94,21 @@ def collect_models(metadata: dict) -> list:
             "metadata_key": f"high_flow_{horizon}",
         })
     for path in sorted(CLASSIFIER_DIR.glob("flood_classifier_asset_*.pkl")):
-        suffix = path.stem.rsplit("_", 1)[-1]
+        stem = path.stem
+        horizon = 7
+        if "_h" in stem:
+            h_part = stem.rsplit("_h", 1)[-1]
+            if not h_part.isdigit():
+                continue
+            horizon = int(h_part)
+            stem = stem[: -len(f"_h{h_part}")]
+        suffix = stem.rsplit("_", 1)[-1]
         if not suffix.isdigit():
             continue
         models.append({
             "model_type": "flood_classifier",
             "asset_id": int(suffix),
-            "horizon": 7,
+            "horizon": horizon,
             "metadata_key": None,
         })
     for m in models:
