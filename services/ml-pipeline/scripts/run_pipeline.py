@@ -51,14 +51,17 @@ Usage (run from services/ml-pipeline):
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from gee.credentials import credential_problem
 from gee.fetch_state import last_fetch, record_fetch
@@ -87,6 +90,15 @@ FEATURE_STAGES = {"sync_indicators", "compute_spi", "predict_weekly", "run_risk_
 SURFACE_STAGES = {"sync_surface_water", "propagate_surface_water"}
 # Training is never part of a scheduled run: a new model must be compared with
 # the live one first. Run by hand: --stage build_dataset / train_wai / train_anomaly
+DB_WAIT = float(os.getenv("PIPELINE_DB_WAIT", "300"))  # seconds to wait out a network drop
+DB_WAIT_STEP = 10.0
+STAGE_TRIES = 3  # only for stages that lost the network
+# What a stage prints when it lost the network, as opposed to a real error.
+NETWORK_ERRORS = ("could not translate host name", "could not connect to server",
+                  "connection to server", "SSL SYSCALL error", "SSL connection has been closed",
+                  "server closed the connection", "Connection timed out",
+                  # the same from the Google and Open-Meteo clients
+                  "Failed to resolve", "Unable to find the server", "Max retries exceeded")
 EXIT_BUSY = 3  # another run holds the lock; nothing was done
 MODULE_OVERRIDES = {"build_dataset": "gee.build_dataset",
                     "train_wai": "models.train_wai",
@@ -101,6 +113,38 @@ def engine():
     if _engine is None:
         _engine = create_engine(DB_URL, pool_pre_ping=True)
     return _engine
+
+
+def wait_for_db(limit: float = DB_WAIT) -> bool:
+    """Wait until the database answers again, up to `limit` seconds."""
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            with engine().connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return True
+        except OperationalError as exc:
+            if time.monotonic() >= deadline:
+                return False
+            print(f"[pipeline] database unreachable, waiting ({type(exc.orig).__name__})")
+            time.sleep(DB_WAIT_STEP)
+
+
+def survives_drops(write):
+    """Repeat one bookkeeping write after a network drop.
+
+    A fetch takes ~15 minutes; one lost connection while recording it used to
+    throw the whole run away.
+    """
+    @functools.wraps(write)
+    def wrapped(*args, **kwargs):
+        try:
+            return write(*args, **kwargs)
+        except OperationalError:
+            if not wait_for_db():
+                raise
+            return write(*args, **kwargs)
+    return wrapped
 
 
 def next_run_id(conn) -> str:
@@ -134,6 +178,7 @@ def create_run(trigger: str) -> tuple[int, str]:
         return row[0], run_id
 
 
+@survives_drops
 def update_run(run_pk: int, **fields) -> None:
     if not fields:
         return
@@ -224,6 +269,7 @@ def stale_reason() -> str | None:
     return None
 
 
+@survives_drops
 def mark_latest_stale(table: str = "water_indicators_weekly") -> int:
     """Flag only the newest period as stale. No value and no older period changes."""
     sets = {
@@ -237,6 +283,7 @@ def mark_latest_stale(table: str = "water_indicators_weekly") -> int:
         )).rowcount
 
 
+@survives_drops
 def record_skipped_stage(run_pk: int, run_id: str, stage: str, log_path: str,
                          reason: str) -> None:
     """Record a stage that was intentionally not executed (e.g. no GEE creds)."""
@@ -258,6 +305,7 @@ def record_skipped_stage(run_pk: int, run_id: str, stage: str, log_path: str,
         )
 
 
+@survives_drops
 def record_stage(run_pk: int, run_id: str, stage: str, summary: dict,
                  log_path: str, started: datetime, finished: datetime) -> None:
     with engine().begin() as conn:
@@ -292,19 +340,25 @@ def run_stage(run_pk: int, run_id: str, stage: str, module: str | None = None,
     if env_extra:
         env.update(env_extra)
     print(f"[pipeline:{run_id}] starting stage: {stage}")
-    try:
-        with log.open("w", encoding="utf-8") as fh:
-            proc = subprocess.run(cmd, cwd=str(ML_ROOT), stdout=fh,
-                                  stderr=subprocess.STDOUT, text=True,
-                                  env=env, timeout=STAGE_TIMEOUT)
-        code = proc.returncode
-    except subprocess.TimeoutExpired:
-        code = -1
-        with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"\n[pipeline] stage exceeded {STAGE_TIMEOUT}s timeout\n")
+    for attempt in range(1, STAGE_TRIES + 1):
+        try:
+            with log.open("w", encoding="utf-8") as fh:
+                proc = subprocess.run(cmd, cwd=str(ML_ROOT), stdout=fh,
+                                      stderr=subprocess.STDOUT, text=True,
+                                      env=env, timeout=STAGE_TIMEOUT)
+            code = proc.returncode
+        except subprocess.TimeoutExpired:
+            code = -1
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write(f"\n[pipeline] stage exceeded {STAGE_TIMEOUT}s timeout\n")
+        output = log.read_text(encoding="utf-8", errors="replace")
+        # stages are idempotent, so one that only lost the network can run again
+        lost_network = code > 0 and any(e in output for e in NETWORK_ERRORS)
+        if not lost_network or attempt == STAGE_TRIES or not wait_for_db():
+            break
+        print(f"[pipeline:{run_id}] {stage} lost the network; trying again")
     finished = datetime.now(timezone.utc)
 
-    output = log.read_text(encoding="utf-8", errors="replace")
     summary = _parse_stage(stage, output, code)
     summary["status"] = (
         "FAILED" if code != 0 else
@@ -363,8 +417,13 @@ def fetch_features(run_pk: int, run_id: str, stage_results: list[dict],
         return "gee_fetch ran but did not refresh the CSV"
 
     # Extras: the CHIRPS/ERA5 refresh stands on its own without them.
+    # Older soil moisture is already in the CSV; asking for all of it since 2021
+    # took five minutes every week.
+    header = RAW_CSV.open(encoding="utf-8").readline()
+    recent = (fetched_at - timedelta(days=100)).strftime("%Y-%m-01")
+    smap_env = {"GEE_START_DATE": recent} if "sm_rootzone" in header else None
     for stage, module, env, note in (
-        ("fetch_smap", "gee.fetch_smap", None, "soil moisture not refreshed"),
+        ("fetch_smap", "gee.fetch_smap", smap_env, "soil moisture not refreshed"),
         ("fetch_fallbacks", "gee.fetch_fallbacks", {"FALLBACK_RECENT": "1"},
          "primary indicators still published"),
     ):
