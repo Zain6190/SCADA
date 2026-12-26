@@ -137,8 +137,10 @@ def parse_bulletin_metadata(text: str) -> BulletinMeta:
                         observation_time=obs_time)
 
 
+# The same bulletin prints both "No sig. change" and "No. sig. change".
+_NO_CHANGE = r"No\.?\s*sig\.?\s*change"
 _FORECAST_RE = re.compile(
-    r"^(No sig\.\s*change|\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)$", re.IGNORECASE)
+    rf"^({_NO_CHANGE}|\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)$", re.IGNORECASE)
 # Inflow/outflow are printed with exactly one decimal, in thousands of
 # cusecs, concatenated: "46.072.5" = 46.0 + 72.5, "1150.01100.0" =
 # 1150.0 + 1100.0. Try every split where both sides match \d+\.\d and
@@ -171,7 +173,7 @@ def split_inflow_outflow_forecast(before_status: str):
     # The true split is the one where forecast range is sane; when several
     # parse (rare), the longest inflow (greedy) matches print layout.
     inflow, outflow, forecast = candidates[-1]
-    if forecast.lower().startswith("no sig"):
+    if re.fullmatch(_NO_CHANGE, forecast, re.IGNORECASE):
         forecast = "No sig. change"
     else:
         forecast = re.sub(r"\s*-\s*", " - ", forecast)

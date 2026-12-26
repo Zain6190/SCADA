@@ -92,6 +92,43 @@ class TestFFDBulletinTruth(unittest.TestCase):
         self.assertEqual(split_inflow_outflow_forecast("0.10.10.1 - 0.2"),
                          (0.1, 0.1, "0.1 - 0.2"))
 
+    def test_no_sig_change_spellings_in_real_bulletin(self):
+        """Station lines verbatim from the live 15-Oct-2026 bulletin.
+
+        It prints "No. sig. change" for most stations and "No sig. change"
+        for others; the first spelling used to drop the station entirely.
+        """
+        html = (
+            "<html><body>DAILY FLOOD BULLETIN 15-OCT-2026 "
+            "Actual Observations at 0600 PST"
+            "INDUSTarbela44.055.240 - 45Below Low832.0EH (2010)343.0"
+            "INDUSKalabagh50.644.7No. sig. changeBelow Low950.0EH (1942)464.1"
+            "INDUSChashma58.451.2No. sig. changeBelow Low1038.9EH (2010)378.6"
+            "INDUSTaunsa70.254.4No. sig. changeBelow Low960.0VH (2010)386.3"
+            "INDUSGuddu56.549.1No. sig. changeBelow Low1199.7EH (1976)426.9"
+            "INDUSSukkur44.512.0No. sig. changeBelow Low1166.6EH (1986)369.5"
+            "INDUSKotri17.90.3No. sig. changeBelow Low980.3EH (1956)184.1"
+            "CHENABPunjnad8.40.0No sig. changeBelow Low802.5EH (1973)146.6"
+            "Spatial: Isolated</body></html>")
+        obs = {o.station_name: o for o in PMDScraper().parse_flood_bulletin(html)}
+        expected = {
+            "Kalabagh (Indus)": (50600, 44700),
+            "Chashma Barrage": (58400, 51200),
+            "Taunsa Barrage": (70200, 54400),
+            "Guddu Barrage": (56500, 49100),
+            "Sukkur Barrage": (44500, 12000),
+            "Kotri Barrage": (17900, 300),
+            "Panjnad": (8400, 0),
+        }
+        for name, (inflow, outflow) in expected.items():
+            with self.subTest(station=name):
+                self.assertIn(name, obs)
+                self.assertAlmostEqual(obs[name].inflow_cusecs, inflow)
+                self.assertAlmostEqual(obs[name].outflow_cusecs, outflow)
+                self.assertEqual(obs[name].forecast_range, "No sig. change")
+                self.assertEqual(obs[name].observed_at, date(2026, 10, 15))
+        self.assertIn("Tarbela Reservoir", obs)
+
 
 # Column text as pdfplumber crop produces it (left column, form feed, right).
 # Values: 24-Dec-2026 report from the live audit where known.
