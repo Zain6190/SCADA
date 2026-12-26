@@ -153,9 +153,10 @@ def pipeline_health(session: Session = Depends(get_session)):
 
         if heartbeat:
             age_minutes = (datetime.now(timezone.utc) - heartbeat.last_heartbeat_at).total_seconds() / 60
-            if age_minutes < 5:
+            # The scheduler beats every 6 h; allow 30 min for long-running jobs.
+            if age_minutes < 390:
                 scheduler_status = "running"
-            elif age_minutes < 15:
+            elif age_minutes < 750:
                 scheduler_status = "delayed"
             else:
                 scheduler_status = "unhealthy"

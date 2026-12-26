@@ -667,7 +667,7 @@ def job_run_predictions():
 
 
 def job_alert_sla_scan():
-    """Every 5 min: ACK-SLA escalations, overdue instructions, UC-4 auto-close."""
+    """Every 6 h: ACK-SLA escalations, overdue instructions, UC-4 auto-close."""
     session = get_db_session()
     try:
         from infrastructure.alerts.workflow import scan_slas
@@ -722,7 +722,9 @@ if __name__ == "__main__":
     # FFD: daily at 06:00 PKT (01:00 UTC) — before IRSA
     schedule.every().day.at("01:00").do(job_ingest_ffd)
 
-    schedule.every(30).minutes.do(job_ingest_ffd)
+    # The jobs below run every 6 h, not every few minutes: each one wakes the
+    # Neon compute, and a 5-minute job keeps it from ever suspending.
+    schedule.every(6).hours.do(job_ingest_ffd)
 
     schedule.every().day.at("01:45").do(job_collect_ot_series)
 
@@ -760,13 +762,13 @@ if __name__ == "__main__":
     # Run prediction pipeline daily (02:30 UTC, after backfill)
     schedule.every().day.at("02:30").do(job_run_predictions)
 
-    schedule.every(1).hours.do(job_run_predictions)
+    schedule.every(6).hours.do(job_run_predictions)
 
-    # Heartbeat: every 5 minutes
-    schedule.every(5).minutes.do(update_heartbeat)
+    # Heartbeat: every 6 hours (health.py thresholds assume this interval)
+    schedule.every(6).hours.do(update_heartbeat)
 
-    # Alert workflow: SLA breaches / overdue instructions / auto-close (every 5 min)
-    schedule.every(5).minutes.do(job_alert_sla_scan)
+    # Alert workflow: SLA breaches / overdue instructions / auto-close (every 6 h)
+    schedule.every(6).hours.do(job_alert_sla_scan)
 
     logger.info(f"Scheduler started (instance: {INSTANCE_ID})")
     logger.info(f"Next run: {schedule.next_run()}")

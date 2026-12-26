@@ -95,3 +95,7 @@ e2e-results/
 
 .vercel
 .env*.local
+
+# Neon database dump: contains password hashes, never commit
+neon_backup.sql
+/backups/
