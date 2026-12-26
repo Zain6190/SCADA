@@ -5,7 +5,7 @@
 
 import hashlib
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import List, Dict
 
@@ -51,14 +51,21 @@ def _get_or_create_source(db) -> WaterSource:
     return source
 
 
+# Parser canonical name -> seeded water_assets.canonical_name where they differ.
+ASSET_ALIASES = {"Kalabagh (Indus)": "Kalabagh"}
+
+
 def _get_asset_id(db, canonical_name: str) -> int:
-    """Get asset ID by canonical name."""
-    asset = db.execute(
-        select(WaterAsset).where(WaterAsset.canonical_name == canonical_name)
-    ).scalar_one_or_none()
-    if not asset:
-        return None
-    return asset.id
+    """Get asset ID by canonical name (with known aliases)."""
+    for name in (canonical_name, ASSET_ALIASES.get(canonical_name)):
+        if not name:
+            continue
+        asset = db.execute(
+            select(WaterAsset).where(WaterAsset.canonical_name == name)
+        ).scalar_one_or_none()
+        if asset:
+            return asset.id
+    return None
 
 
 def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> dict:
@@ -67,9 +74,11 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
     Returns summary dict with counts. `interactive` shortens the HTTP retry
     backoff so the dashboard button cannot hang for minutes.
     """
-    if target_date is None:
-        target_date = date.today()
-    
+    # target_date is an EXPECTATION only. The stored date is always the
+    # bulletin date printed on the page; a mismatch fails honestly below
+    # instead of stamping the requested/today's date on a stale bulletin.
+    requested_date = target_date
+
     # 1. Scrape FFD bulletin
     scraper = PMDScraper()
     try:
@@ -77,12 +86,12 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
             attempts=(1 if interactive else 3),
             wait_seconds=(2.0 if interactive else 60.0),
         )
-        observations = scraper.parse_flood_bulletin(html, target_date)
+        observations = scraper.parse_flood_bulletin(html, requested_date)
         fetch_status = "SUCCESS"
     except Exception as e:
         logger.error(f"Failed to scrape FFD: {e}")
         return {
-            "date": str(target_date),
+            "date": str(requested_date) if requested_date else None,
             "error": str(e),
             "parsed": 0,
             "stored": 0,
@@ -97,7 +106,7 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
     if not observations:
         logger.warning("No observations parsed from FFD bulletin")
         return {
-            "date": str(target_date),
+            "date": str(requested_date) if requested_date else None,
             "parsed": 0,
             "stored": 0,
             "skipped": 0,
@@ -106,6 +115,8 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
             "fetch_status": fetch_status,
         }
     
+    target_date = observations[0].observed_at  # bulletin date, never today
+
     # 2. Archive raw HTML
     content_hash = hashlib.sha256(html.encode()).hexdigest()
     FFD_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -142,12 +153,12 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
         # Archive raw record
         raw_record = RawSourceRecord(
             source_id=source.id,
-            retrieved_at=datetime.utcnow(),
+            retrieved_at=datetime.now(timezone.utc),
             source_date=target_date,
             file_name=f"FFD_Bulletin_{target_date.strftime('%d-%m-%Y')}.html",
             content_hash=content_hash,
             raw_content=html.encode("utf-8"),
-            parser_version="pmd_scraper_v1.0",
+            parser_version="pmd_scraper_v2.0",
             record_count=len(observations),
         )
         db.add(raw_record)
@@ -156,13 +167,15 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
         stored = 0
         skipped = 0
         invalid = 0
+        skipped_stations = []
 
         for obs in observations:
             asset_id = _get_asset_id(db, obs.station_name)
 
             if asset_id is None:
-                logger.debug(f"Station '{obs.station_name}' not matched to asset, skipping")
+                logger.info(f"Station '{obs.station_name}' has no water_assets row, skipping (seed it to store)")
                 skipped += 1
+                skipped_stations.append(obs.station_name)
                 continue
 
             # Check for existing observation (idempotent)
@@ -180,7 +193,7 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
 
             # Sanity validation before store: impossible values are quarantined
             row = {
-                "water_level_ft": obs.gauge_level_ft,
+                "water_level_ft": None,  # bulletin prints no gauge level
                 "discharge_cusecs": obs.discharge_cusecs,
             }
             validation = validate_observation(row, asset_id, source_date=target_date)
@@ -188,7 +201,7 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
                 quarantine = build_quarantine_record(
                     row, asset_id, validation,
                     source_record_id=raw_record.id,
-                    parser_version="pmd_scraper_v1.0",
+                    parser_version="pmd_scraper_v2.0",
                 )
                 if quarantine:
                     db.add(WaterObservationQuarantine(
@@ -231,7 +244,8 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
                 station_name=obs.station_name,
                 river_name=obs.river,
                 observed_at=target_date,
-                gauge_level_ft=obs.gauge_level_ft,
+                gauge_level_ft=None,
+                outflow_cusecs=obs.outflow_cusecs,
                 discharge_cusecs=obs.discharge_cusecs,
                 flood_status=obs.flood_status,
                 forecast_trend=obs.forecast_trend,
@@ -241,7 +255,7 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
             )
             db.add(ffd_obs)
             stored += 1
-            logger.info(f"Stored FFD: {obs.station_name} - inflow={obs.discharge_cusecs}, outflow={obs.gauge_level_ft}, status={obs.flood_status}")
+            logger.info(f"Stored FFD: {obs.station_name} - inflow={obs.inflow_cusecs}, outflow={obs.outflow_cusecs} cusecs, status={obs.flood_status}")
         
         db.commit()
     
@@ -269,6 +283,9 @@ def ingest_ffd_bulletin(target_date: date = None, interactive: bool = False) -> 
         "skipped": skipped,
         "invalid": invalid,
         "fetch_status": fetch_status,
+        "bulletin_date": str(target_date),
+        "duplicate": stored == 0 and skipped > 0,
+        "skipped_stations": skipped_stations,
         "ot_anchor": _reanchor_soft_ot("ffd-ingest"),
     }
 
@@ -294,6 +311,7 @@ def get_ffd_status_for_asset(asset_id: int, target_date: date = None) -> dict:
             "station_name": obs.station_name,
             "river_name": obs.river_name,
             "gauge_level_ft": float(obs.gauge_level_ft) if obs.gauge_level_ft else None,
+            "outflow_cusecs": float(obs.outflow_cusecs) if getattr(obs, "outflow_cusecs", None) else None,
             "discharge_cusecs": float(obs.discharge_cusecs) if obs.discharge_cusecs else None,
             "flood_status": obs.flood_status,
             "forecast_trend": obs.forecast_trend,

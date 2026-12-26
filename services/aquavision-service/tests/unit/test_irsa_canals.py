@@ -108,10 +108,15 @@ class TestAgainstRealArchive(unittest.TestCase):
                      "Sukkur Barrage", "Kotri Barrage", "Panjnad"):
             rows = self.by_asset.get(name, [])
             self.assertTrue(rows, f"{name} not parsed at all")
+            # Chashma prints LEVEL/MEAN INFLOW/MEAN OUTFLOW, not U/S-D/S;
+            # column-authoritative parsing (Phase 2) no longer invents
+            # upstream/downstream for it from Kalabagh's column.
             with_discharge = [
                 o for o in rows
                 if o.upstream_discharge_cusecs is not None
                 or o.downstream_discharge_cusecs is not None
+                or o.inflow_cusecs is not None
+                or o.outflow_cusecs is not None
             ]
             self.assertEqual(len(with_discharge), len(rows),
                              f"{name}: {len(rows) - len(with_discharge)} rows still empty")

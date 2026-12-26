@@ -7,7 +7,7 @@ import hashlib
 import logging
 import io
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional, Dict
 
 import httpx
@@ -30,8 +30,13 @@ class PMDObservation:
     station_name: str
     river: str
     observed_at: date
+    # The bulletin table has NO gauge level column: Inflow/Outflow are in
+    # THOUSANDS of cusecs. gauge_level_ft stays None unless a future
+    # bulletin format actually prints a gauge reading.
     gauge_level_ft: Optional[float] = None
-    discharge_cusecs: Optional[float] = None
+    inflow_cusecs: Optional[float] = None
+    outflow_cusecs: Optional[float] = None
+    discharge_cusecs: Optional[float] = None  # = inflow, cusecs
     flood_status: str = "NORMAL"
     forecast_trend: str = "STEADY"
     forecast_range: str = ""
@@ -51,11 +56,127 @@ STATIONS = [
     ("Kotri", "INDUS", "Kotri Barrage"),
     ("Nowshera", "KABUL", "Kabul @ Nowshera"),
     ("Mangla", "JHELUM", "Mangla Reservoir"),
+    ("Rasul", "JHELUM", "Rasul"),
     ("Marala", "CHENAB", "Chenab @ Marala"),
+    ("Khanki", "CHENAB", "Khanki"),
+    ("Qadirabad", "CHENAB", "Qadirabad"),
+    ("Trimmu", "CHENAB", "Trimmu"),
+    # Bulletin spells it "Punjnad"; canonical asset name is "Panjnad".
+    ("Punjnad", "CHENAB", "Panjnad"),
     ("Panjnad", "CHENAB", "Panjnad"),
+    ("Jassar", "RAVI", "Jassar"),
+    ("Shahdara", "RAVI", "Shahdara"),
+    ("Balloki", "RAVI", "Balloki"),
+    ("Sidhnai", "RAVI", "Sidhnai"),
+    ("G.S. Wala", "SUTLEJ", "G.S. Wala"),
+    ("Sulemanki", "SUTLEJ", "Sulemanki"),
+    ("Islam", "SUTLEJ", "Islam"),
 ]
 
-STATUS_PATTERN = r'(Below Low|Low|Medium|High|Very High|Exceptionally High|No sig\.\s*change)'
+# Longest/most-severe first: regex alternation is ordered, so "Very High"
+# must be tried before the inner "High" or severity is silently downgraded.
+STATUS_PATTERN = (
+    r'(Exceptionally High|Very High|Below Low|Medium|High|Low)'
+)
+
+
+PKT = timezone(timedelta(hours=5), name="PKT")
+
+
+@dataclass
+class BulletinMeta:
+    bulletin_date: date
+    issued_at: Optional[datetime] = None      # tz-aware, PKT
+    observation_time: Optional[time] = None   # e.g. 06:00 PST as printed
+
+
+def parse_bulletin_metadata(text: str) -> BulletinMeta:
+    """Parse the bulletin date/issued time printed on the page.
+
+    The page header reads e.g. "DAILY FLOOD BULLETIN 15-OCT-2026
+    Issued: 15 Oct 2026, 11:00 ... Actual Observations at 0600 PST".
+    Raises ValueError when no bulletin date can be found - callers must
+    fail honestly instead of stamping today's date on old data (the
+    fake-freshness bug: Oct bulletin re-stored daily as new).
+    """
+    bulletin_date = None
+    m = re.search(r"DAILY FLOOD BULLETIN\s+(\d{1,2})-([A-Za-z]{3,9})-(\d{4})", text)
+    if m:
+        for fmt in ("%d-%b-%Y", "%d-%B-%Y"):
+            try:
+                bulletin_date = datetime.strptime(
+                    f"{m.group(1)}-{m.group(2).title()}-{m.group(3)}", fmt).date()
+                break
+            except ValueError:
+                continue
+    issued_at = None
+    im = re.search(
+        r"Issued:?\s*(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:,?\s*(\d{1,2}):(\d{2}))?",
+        text)
+    if im:
+        for fmt in ("%d %b %Y", "%d %B %Y"):
+            try:
+                d = datetime.strptime(
+                    f"{im.group(1)} {im.group(2).title()} {im.group(3)}", fmt).date()
+                hh = int(im.group(4) or 0); mm = int(im.group(5) or 0)
+                issued_at = datetime(d.year, d.month, d.day, hh, mm, tzinfo=PKT)
+                if bulletin_date is None:
+                    bulletin_date = d
+                break
+            except ValueError:
+                continue
+    if bulletin_date is None:
+        raise ValueError(
+            "FFD bulletin date not found on page; refusing to stamp today's date")
+    obs_time = None
+    om = re.search(r"Observations?\s+at\s+(\d{3,4})\s*PST", text)
+    if om:
+        raw = om.group(1).zfill(4)
+        obs_time = time(int(raw[:2]), int(raw[2:]))
+    return BulletinMeta(bulletin_date=bulletin_date, issued_at=issued_at,
+                        observation_time=obs_time)
+
+
+_FORECAST_RE = re.compile(
+    r"^(No sig\.\s*change|\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)$", re.IGNORECASE)
+# Inflow/outflow are printed with exactly one decimal, in thousands of
+# cusecs, concatenated: "46.072.5" = 46.0 + 72.5, "1150.01100.0" =
+# 1150.0 + 1100.0. Try every split where both sides match \d+\.\d and
+# the remainder is a valid forecast; prefer the split whose forecast
+# parses, which disambiguates >=1000 values.
+_FLOW_RE = re.compile(r"^(\d+\.\d)(\d+\.\d)(.*)$")
+
+
+def split_inflow_outflow_forecast(before_status: str):
+    """Return (inflow_k, outflow_k, forecast_range) or (None, None, raw)."""
+    s = before_status.strip()
+    m = _FLOW_RE.match(s)
+    if not m:
+        return None, None, s
+    # _FLOW_RE is greedy on the first group; also try shorter first groups
+    # by scanning split positions, validating the forecast remainder.
+    candidates = []
+    for i in range(3, len(s)):
+        left, rest = s[:i], s[i:]
+        if not re.fullmatch(r"\d+\.\d", left):
+            continue
+        m2 = re.match(r"^(\d+\.\d)(.*)$", rest)
+        if not m2:
+            continue
+        forecast = m2.group(2).strip()
+        if _FORECAST_RE.match(forecast):
+            candidates.append((float(left), float(m2.group(1)), forecast))
+    if not candidates:
+        return None, None, s
+    # The true split is the one where forecast range is sane; when several
+    # parse (rare), the longest inflow (greedy) matches print layout.
+    inflow, outflow, forecast = candidates[-1]
+    if forecast.lower().startswith("no sig"):
+        forecast = "No sig. change"
+    else:
+        forecast = re.sub(r"\s*-\s*", " - ", forecast)
+    return inflow, outflow, forecast
+
 
 
 class PMDScraper:
@@ -88,131 +209,81 @@ class PMDScraper:
 
         return _fetch_with_retry()
 
-    def parse_flood_bulletin(self, html: str, target_date: date) -> List[PMDObservation]:
-        """Parse river gauge/discharge data from FFD flood bulletin.
-        
-        FFD format (concatenated text):
-        INDUSTarbela289.0288.5300 - 310Low832.0EH (2010)343.0
-        
-        Fields: RIVER + STATION + INFLOW + OUTFLOW + FORECAST_RANGE + STATUS + HISTORICAL_MAX + (YEAR) + CURRENT_YEAR_MAX
-        
-        Key insight: numbers run together (e.g., 289.0288.5300 = 289.0 + 288.5 + 300)
-        Strategy: split on '.' and reconstruct using known structure.
+    def parse_flood_bulletin(self, html: str, target_date: date = None) -> List[PMDObservation]:
+        """Parse river discharge data from the FFD flood bulletin.
+
+        observed_at is the BULLETIN date printed on the page, never
+        date.today(). If target_date is given it is an expectation: a
+        mismatch raises ValueError so a stale bulletin cannot be stored
+        under a requested date. Unparseable bulletin date also raises.
         """
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(html, "html.parser")
         text = soup.get_text()
+        meta = parse_bulletin_metadata(text)
+        if target_date is not None and target_date != meta.bulletin_date:
+            raise ValueError(
+                f"FFD bulletin is dated {meta.bulletin_date}, not requested "
+                f"{target_date}; refusing to store under the wrong date")
+        bulletin_date = meta.bulletin_date
 
         observations = []
-
-        # Find the observations section
         obs_match = re.search(r'Observations?\s+at\s+\d+', text)
         if not obs_match:
             logger.warning("No 'Observations at' section found in FFD bulletin")
             return observations
-
-        # Extract the observations text block
         start = obs_match.start()
         end_match = re.search(r'Spatial:|Intensity|Note:', text[start+100:])
-        if end_match:
-            obs_text = text[start:start+100+end_match.start()]
-        else:
-            obs_text = text[start:start+5000]
+        obs_text = text[start:start+100+end_match.start()] if end_match else text[start:start+5000]
 
-        # Parse each known station from the concatenated text
+        seen_canonical = set()
         for search_key, river, canonical_name in STATIONS:
+            if canonical_name in seen_canonical:
+                continue
             idx = obs_text.find(search_key)
             if idx < 0:
                 continue
-
-            # Get text after station name
             after_station = obs_text[idx + len(search_key):]
-            
-            # Split on status word to get before/after
             status_match = re.search(STATUS_PATTERN, after_station)
             if not status_match:
                 logger.debug(f"No status found for {search_key}")
                 continue
-            
             before_status = after_station[:status_match.start()]
             status = status_match.group(1)
             after_status = after_station[status_match.end():]
-            
-            # Before status: "289.0288.5300 - 310" = inflow + outflow + forecast
-            # Split on " - " to separate forecast
-            forecast_split = before_status.split(' - ')
-            if len(forecast_split) == 2:
-                numbers_part = forecast_split[0]  # "289.0288.5300"
-                forecast_high = forecast_split[1]  # "310"
-            else:
-                numbers_part = before_status
-                forecast_high = ""
-            
-            # Now split numbers_part: "289.0288.5300"
-            # Strategy: split on '.' and reconstruct
-            # Inflow = parts[0] + '.' + parts[1][0] = '289.0'
-            # Outflow = parts[1][1:] + '.' + parts[2][0] = '288.5'
-            # Forecast low = parts[2][1:] = '300'
-            parts = numbers_part.split('.')
-            
-            inflow = None
-            outflow = None
-            forecast_range = before_status
-            
-            if len(parts) >= 3:
-                try:
-                    inflow = float(parts[0] + '.' + parts[1][0])
-                    outflow = float(parts[1][1:] + '.' + parts[2][0])
-                    forecast_low = parts[2][1:]
-                    forecast_range = f"{forecast_low} - {forecast_high}"
-                except (ValueError, IndexError):
-                    pass
-            
-            # After status: "832.0EH (2010)343.0" = historical + year + current
+
+            inflow_k, outflow_k, forecast_range = split_inflow_outflow_forecast(before_status)
+            if inflow_k is None:
+                logger.warning(f"Unparseable flow numbers for {search_key}: {before_status!r}")
+                continue
+
             historical = None
-            year = None
-            current = None
-            
             hist_match = re.match(r'([\d.]+)', after_status)
             if hist_match:
                 try:
                     historical = float(hist_match.group(1))
                 except ValueError:
                     pass
-            
-            year_match = re.search(r'\((\d{4})\)', after_status)
-            if year_match:
-                year = year_match.group(1)
-            
-            current_match = re.search(r'\((\d{4})\)([\d.]+)', after_status)
-            if current_match:
-                try:
-                    current = float(current_match.group(2))
-                except ValueError:
-                    pass
-            
-            # FFD reports inflow in thousands of cusecs
-            discharge_cusecs = inflow * 1000 if inflow else None
-
-            # Normalize flood status
-            flood_status_norm = self._normalize_flood_status(status)
 
             obs = PMDObservation(
                 station_name=canonical_name,
                 river=river.title(),
-                observed_at=target_date,
-                gauge_level_ft=outflow,
-                discharge_cusecs=discharge_cusecs,
-                flood_status=flood_status_norm,
+                observed_at=bulletin_date,
+                gauge_level_ft=None,  # bulletin prints no gauge level
+                inflow_cusecs=inflow_k * 1000,
+                outflow_cusecs=outflow_k * 1000,
+                discharge_cusecs=inflow_k * 1000,
+                flood_status=self._normalize_flood_status(status),
                 forecast_trend="STEADY",
                 forecast_range=forecast_range,
                 historical_max=historical,
                 raw_text=after_station[:100],
             )
             observations.append(obs)
-            logger.info(f"Parsed: {canonical_name} - inflow={inflow}K, outflow={outflow}, status={status}")
+            seen_canonical.add(canonical_name)
+            logger.info(f"Parsed: {canonical_name} - inflow={inflow_k}K, outflow={outflow_k}K, status={status}")
 
-        logger.info(f"Parsed {len(observations)} observations from FFD bulletin")
+        logger.info(f"Parsed {len(observations)} observations from FFD bulletin {bulletin_date}")
         return observations
 
     def _normalize_flood_status(self, raw: str) -> str:
@@ -242,7 +313,7 @@ def scrape_pmd_today() -> List[PMDObservation]:
     scraper = PMDScraper()
     try:
         html = scraper.fetch_bulletin_page()
-        return scraper.parse_flood_bulletin(html, date.today())
+        return scraper.parse_flood_bulletin(html)
     finally:
         scraper.close()
 
@@ -255,9 +326,9 @@ if __name__ == "__main__":
     scraper = PMDScraper()
     try:
         html = scraper.fetch_bulletin_page()
-        obs = scraper.parse_flood_bulletin(html, date.today())
+        obs = scraper.parse_flood_bulletin(html)
         print(f"\nParsed {len(obs)} observations:")
         for o in obs:
-            print(f"  {o.station_name} ({o.river}): inflow={o.discharge_cusecs}, outflow={o.gauge_level_ft} ft, status={o.flood_status}, forecast={o.forecast_range}")
+            print(f"  {o.station_name} ({o.river}) {o.observed_at}: inflow={o.inflow_cusecs}, outflow={o.outflow_cusecs} cusecs, status={o.flood_status}, forecast={o.forecast_range}")
     finally:
         scraper.close()

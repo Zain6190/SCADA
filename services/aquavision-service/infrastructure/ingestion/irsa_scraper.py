@@ -199,6 +199,59 @@ def parse_block(lines: list) -> tuple:
     return readings, canals
 
 
+def parse_printed_date(full_text: str):
+    """Date printed on the report ("Daily Water Situation\n24.12.2026").
+
+    Returns a date or None. The releases table also prints
+    "Date 24.12.2026 24.12.2025" (today / last year) - the header date
+    near the title is authoritative, so search the first part first.
+    """
+    head = full_text[:600]
+    m = re.search(r"Daily Water Situation\s*(\d{2})\.(\d{2})\.(\d{4})", head, re.IGNORECASE)
+    if not m:
+        m = re.search(r"\b(\d{2})\.(\d{2})\.(\d{4})\b", head)
+    if not m:
+        return None
+    try:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None
+
+
+def merge_column_over_legacy(obs, block_data, target_date, source_url, raw_text):
+    """Column-aware values are AUTHORITATIVE; legacy regex only fills gaps.
+
+    The legacy merged-text regexes mis-attribute across the two PDF columns
+    (Sukkur/Kotri swapped, Kalabagh/Chashma cross-assigned on the
+    24-Dec-2026 report). For any station the column pass parsed, the
+    legacy observation is discarded entirely - field-by-field overwrite
+    is not enough, because legacy also invents fields the station never
+    printed (e.g. Chashma upstream = Kalabagh's). Legacy survives only
+    for stations/aggregates the column pass did not produce.
+    """
+    kept = []
+    for o in obs:
+        if o.asset_name in block_data:
+            logger.info(
+                "IRSA %s: column parser replaces legacy regex observation",
+                o.asset_name)
+            continue
+        kept.append(o)
+    for name, (atype, readings, canals) in block_data.items():
+        existing = IRSAObservation(
+            asset_name=name, asset_type=atype, observed_at=target_date,
+            source_url=source_url, raw_text=raw_text[:4000],
+        )
+        for field_name, value in readings.items():
+            if value is not None:
+                setattr(existing, field_name, value)
+        if canals:
+            existing.canal_withdrawals.update(
+                {k: v for k, v in canals.items() if v is not None})
+        kept.append(existing)
+    return kept
+
+
 class IRSAParser:
     def parse(self, pdf_bytes: bytes, source_url: str, target_date: date) -> List[IRSAObservation]:
         full_text = ""
@@ -210,6 +263,18 @@ class IRSAParser:
                 column_text = extract_column_text(pdf)
             except Exception as exc:  # noqa: BLE001 - never lose the legacy path
                 logger.warning("Column extraction failed, using merged text only: %s", exc)
+        return self.parse_text(full_text, column_text, source_url, target_date)
+
+    def parse_text(self, full_text: str, column_text: str, source_url: str,
+                   target_date: date) -> List[IRSAObservation]:
+        printed = parse_printed_date(full_text)
+        if printed is None:
+            raise ValueError(
+                "IRSA printed report date not found; refusing to trust filename date")
+        if printed != target_date:
+            raise ValueError(
+                f"IRSA PDF is printed {printed}, not requested {target_date}; "
+                "refusing to store under the wrong date")
 
         obs: List[IRSAObservation] = []
         t = full_text
@@ -459,28 +524,8 @@ class IRSAParser:
                 source_url=source_url, raw_text=t[:4000],
             ))
 
-        # ================================================================
-        # MERGE THE COLUMN-AWARE PASS
-        # Block values fill any field the legacy regexes left empty, and add
-        # canal withdrawals plus any station the regex path missed entirely.
-        # ================================================================
-        by_name = {o.asset_name: o for o in obs}
-        for name, (atype, readings, canals) in block_data.items():
-            existing = by_name.get(name)
-            if existing is None:
-                existing = IRSAObservation(
-                    asset_name=name, asset_type=atype, observed_at=target_date,
-                    source_url=source_url, raw_text=t[:4000],
-                )
-                obs.append(existing)
-                by_name[name] = existing
-            for field_name, value in readings.items():
-                if value is not None and getattr(existing, field_name, None) is None:
-                    setattr(existing, field_name, value)
-            if canals:
-                existing.canal_withdrawals.update(
-                    {k: v for k, v in canals.items() if v is not None}
-                )
+        # Column-aware pass is authoritative (see merge_column_over_legacy).
+        obs = merge_column_over_legacy(obs, block_data, target_date, source_url, t)
 
         # Deduplicate
         seen = set()
