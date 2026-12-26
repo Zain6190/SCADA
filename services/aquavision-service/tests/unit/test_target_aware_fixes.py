@@ -416,6 +416,9 @@ def test_v1_predictions_flow_thresholds_come_from_threshold_row(monkeypatch):
 
     monkeypatch.setattr("ml.features.feature_engineering.FloodFeatureBuilder", FakeBuilder)
 
+    # Barrages now resolve to discharge; this test is about inflow thresholds.
+    monkeypatch.setattr("ml.targets.resolve_target_field", lambda db, aid: "inflow")
+
     thr = SimpleNamespace(
         warning_level_ft=None,
         critical_level_ft=None,

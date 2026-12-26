@@ -9,7 +9,10 @@ Asset target map (data-driven, verified 2026-09-25):
                                             is empty; storage_volume is empty so
                                             true mass-balance dS/dt is impossible)
     9, 10 (Kabul, Chenab)    -> discharge  (direct flow observations)
-    3-8,11 (barrages)        -> inflow fallback; inference uses physics routing
+    3-8,11 (barrages)        -> discharge  (GloFAS reanalysis since 2022; fixed
+                                            here because counting rows let Soft OT
+                                            and synthetic inflow flip the target)
+                                            inference uses physics routing
 """
 from __future__ import annotations
 
@@ -23,6 +26,13 @@ EXPLICIT_TARGETS: dict[int, str] = {
     2: "outflow",
     9: "discharge",
     10: "discharge",
+    3: "discharge",
+    4: "discharge",
+    5: "discharge",
+    6: "discharge",
+    7: "discharge",
+    8: "discharge",
+    11: "discharge",
 }
 
 # Assets whose primary discharge path is physics routing (not the ML target).
