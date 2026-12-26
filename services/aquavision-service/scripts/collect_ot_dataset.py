@@ -10,7 +10,7 @@ import argparse
 import csv
 import logging
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -110,38 +110,41 @@ def apply_ffd_archive(days: list[OfficialDay]) -> list[OfficialDay]:
     if not FFD_DIR.exists():
         return days
     try:
-        from infrastructure.ingestion.pmd_html_parser import parse_ffd_html
+        from infrastructure.ingestion.pmd_scraper import PMDScraper
+        scraper = PMDScraper()
     except Exception as exc:
         logger.warning("FFD parser unavailable: %s", exc)
         return days
     by_key = {(day.observed_on, day.asset_id): day for day in days}
     for path in sorted(FFD_DIR.glob("FFD_*.html")):
-        stamp = path.stem.replace("FFD_", "")
         try:
-            target = datetime.strptime(stamp, "%d-%m-%Y").date()
-        except ValueError:
-            continue
-        try:
-            parsed = parse_ffd_html(path.read_text(encoding="utf-8", errors="replace"), target)
+            parsed = scraper.parse_flood_bulletin(path.read_text(encoding="utf-8", errors="replace"))
         except Exception as exc:
             logger.warning("FFD parse skipped %s: %s", path.name, exc)
             continue
         for obs in parsed:
-            asset_id = ASSET_NAME_TO_ID.get(obs.canonical_name)
+            asset_id = ASSET_NAME_TO_ID.get(obs.station_name)
             if asset_id is None:
                 continue
-            discharge = None if obs.headroom_current is None else float(obs.headroom_current) * 1000.0
+            # The date printed in the bulletin. The file name only says when it
+            # was downloaded, and the site can keep one bulletin up for weeks.
+            target = obs.observed_at
             current = by_key.get((target, asset_id))
             if current is None:
-                current = complete_day(OfficialDay(
+                current = OfficialDay(
                     observed_on=target,
                     asset_id=asset_id,
                     source_authority="FFD",
                     source_url="https://ffd.pmd.gov.pk/bulletins/archive",
-                ))
+                )
                 by_key[(target, asset_id)] = current
-            fill_gauge_from_ffd(current, None, discharge, "https://ffd.pmd.gov.pk/bulletins/archive")
+            fill_gauge_from_ffd(
+                current, None, obs.inflow_cusecs,
+                "https://ffd.pmd.gov.pk/bulletins/archive",
+                outflow_cusecs=obs.outflow_cusecs,
+            )
             complete_day(current)
+    scraper.close()
     return list(by_key.values())
 
 
