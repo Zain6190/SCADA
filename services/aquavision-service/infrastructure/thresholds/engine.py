@@ -18,6 +18,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import select, and_, desc, func, or_, text
 from sqlalchemy.orm import Session
 
+from infrastructure.alerts.workflow import INFO_SEVERITIES
 from infrastructure.db.engine import SessionLocal
 from infrastructure.db.models import (
     WaterAsset, WaterAssetThreshold, WaterObservation,
@@ -581,8 +582,11 @@ def _auto_clear_resolved_alerts(db: Session, asset_id: int, obs: WaterObservatio
 
 def _check_escalation(db: Session) -> List[WaterOperationalAlert]:
     """Auto-escalate alerts that have been NEW for longer than ESCALATION_HOURS.
-    
-    Returns list of escalated alerts.
+
+    Informational alerts (WATCH/ADVISORY) are left alone: scan_slas closes them
+    after 24 h, and only while they are still NEW.
+    Commits its own changes, because evaluate_asset has already committed by
+    the time this runs. Returns list of escalated alerts.
     """
     cutoff = datetime.utcnow() - timedelta(hours=ESCALATION_HOURS)
     escalated = []
@@ -591,6 +595,7 @@ def _check_escalation(db: Session) -> List[WaterOperationalAlert]:
         select(WaterOperationalAlert).where(
             WaterOperationalAlert.status == STATUS_NEW,
             WaterOperationalAlert.created_at < cutoff,
+            func.upper(WaterOperationalAlert.severity).notin_(INFO_SEVERITIES),
         )
     ).scalars().all()
 
@@ -611,6 +616,8 @@ def _check_escalation(db: Session) -> List[WaterOperationalAlert]:
         escalated.append(alert)
         logger.info(f"Auto-escalated alert {alert.id}: {alert.alert_type} on asset {alert.asset_id}")
 
+    if escalated:
+        db.commit()
     return escalated
 
 
