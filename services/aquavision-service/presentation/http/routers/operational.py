@@ -1059,7 +1059,9 @@ class FFDObservationResponse(BaseModel):
 
 
 class FFDIngestResponse(BaseModel):
-    date: str
+    date: Optional[str] = None
+    bulletin_date: Optional[str] = None
+    skipped_stations: list = []
     parsed: int
     stored: int
     skipped: int

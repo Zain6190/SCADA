@@ -2,7 +2,7 @@
 # Ingest IRSA PDFs into the database: parse → archive raw → validate → normalize → store.
 import hashlib
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List
 
 from sqlalchemy import select
@@ -16,6 +16,18 @@ from infrastructure.ingestion.irsa_scraper import IRSAObservation, parse_irsa_pd
 from infrastructure.ingestion.validators import validate_observation, build_quarantine_record
 
 logger = logging.getLogger("aquavision.ingest")
+
+PKT = timezone(timedelta(hours=5), name="PKT")
+
+
+def bulletin_observed_at(d: date) -> datetime:
+    """IRSA daily report convention: readings as of 06:00 Asia/Karachi on
+    the bulletin date, stored tz-aware (01:00 UTC same calendar date, so
+    UTC-date catch-up queries still see the bulletin date)."""
+    return datetime.combine(d, time(6, 0), tzinfo=PKT).astimezone(timezone.utc)
+
+
+ASSET_ALIASES = {"Kalabagh (Indus)": "Kalabagh"}
 
 
 def _reanchor_soft_ot(reason: str) -> dict:
@@ -45,12 +57,15 @@ def _get_or_create_source(db) -> WaterSource:
 
 
 def _get_asset_id(db, canonical_name: str) -> int:
-    asset = db.execute(
-        select(WaterAsset).where(WaterAsset.canonical_name == canonical_name)
-    ).scalar_one_or_none()
-    if not asset:
-        raise ValueError(f"Asset '{canonical_name}' not found in water_assets. Seed first.")
-    return asset.id
+    for name in (canonical_name, ASSET_ALIASES.get(canonical_name)):
+        if not name:
+            continue
+        asset = db.execute(
+            select(WaterAsset).where(WaterAsset.canonical_name == name)
+        ).scalar_one_or_none()
+        if asset:
+            return asset.id
+    raise ValueError(f"Asset '{canonical_name}' not found in water_assets. Seed first.")
 
 
 def _obs_to_row(obs: IRSAObservation, asset_id: int, source_id: int, raw_record_id: int) -> dict:
@@ -68,11 +83,17 @@ def _obs_to_row(obs: IRSAObservation, asset_id: int, source_id: int, raw_record_
         inflow = obs.upstream_discharge_cusecs
     if outflow is None and obs.downstream_discharge_cusecs is not None:
         outflow = obs.downstream_discharge_cusecs
+    # River stations (Kabul @ Nowshera) print only MEAN DISCHARGE; surface
+    # it in inflow/outflow too, the fields the UI actually reads.
+    if inflow is None and discharge is not None:
+        inflow = discharge
+    if outflow is None and discharge is not None:
+        outflow = discharge
 
     return {
         "asset_id": asset_id,
         "source_id": source_id,
-        "observed_at": datetime.combine(obs.observed_at, datetime.min.time()),
+        "observed_at": bulletin_observed_at(obs.observed_at),
         "water_level_ft": obs.water_level_ft,
         "inflow_cusecs": inflow,
         "outflow_cusecs": outflow,
@@ -100,32 +121,34 @@ def _store_canal_withdrawals(db, obs, asset_id: int, source_id: int,
     if not getattr(obs, "canal_withdrawals", None):
         return 0
 
-    observed_at = datetime.combine(obs.observed_at, datetime.min.time())
+    observed_at = bulletin_observed_at(obs.observed_at)
     written = 0
 
     for label, value in obs.canal_withdrawals.items():
         if value is None:
             continue
         try:
-            result = db.execute(_sql("""
-                INSERT INTO aquavision.water_canal_observations
-                    (asset_id, source_id, canal_label, is_aggregate,
-                     observed_at, discharge_cusecs, raw_record_id)
-                VALUES
-                    (:asset_id, :source_id, :label, :is_aggregate,
-                     :observed_at, :discharge, :raw_record_id)
-                ON CONFLICT (asset_id, canal_label, observed_at, source_id)
-                DO NOTHING
-            """), {
-                "asset_id": asset_id,
-                "source_id": source_id,
-                "label": label,
-                "is_aggregate": label == "_total",
-                "observed_at": observed_at,
-                "discharge": value,
-                "raw_record_id": raw_record_id,
-            })
-            written += result.rowcount or 0
+            # Savepoint: one bad canal must not abort the whole transaction.
+            with db.begin_nested():
+                result = db.execute(_sql("""
+                    INSERT INTO aquavision.water_canal_observations
+                        (asset_id, source_id, canal_label, is_aggregate,
+                         observed_at, discharge_cusecs, raw_record_id)
+                    VALUES
+                        (:asset_id, :source_id, :label, :is_aggregate,
+                         :observed_at, :discharge, :raw_record_id)
+                    ON CONFLICT (asset_id, canal_label, observed_at, source_id)
+                    DO NOTHING
+                """), {
+                    "asset_id": asset_id,
+                    "source_id": source_id,
+                    "label": label,
+                    "is_aggregate": label == "_total",
+                    "observed_at": observed_at,
+                    "discharge": value,
+                    "raw_record_id": raw_record_id,
+                })
+                written += result.rowcount or 0
         except Exception as exc:  # noqa: BLE001 - a canal must not abort the ingest
             logger.warning("Canal %s at asset %s not stored: %s", label, asset_id, exc)
 
@@ -177,12 +200,12 @@ def ingest_irsa_pdf(pdf_path: str, target_date: date, source_url: str = "") -> d
         else:
             raw_record = RawSourceRecord(
                 source_id=source.id,
-                retrieved_at=datetime.utcnow(),
+                retrieved_at=datetime.now(timezone.utc),
                 source_date=target_date,
                 file_name=f"IRSA_Daily_{target_date.strftime('%d-%m-%Y')}.pdf",
                 content_hash=content_hash,
                 raw_content=raw_bytes,
-                parser_version="irsa_scraper_v1.1_columns",
+                parser_version="irsa_scraper_v1.2_column_authoritative",
                 record_count=len(observations),
             )
             db.add(raw_record)
@@ -209,7 +232,7 @@ def ingest_irsa_pdf(pdf_path: str, target_date: date, source_url: str = "") -> d
             existing = db.execute(
                 select(WaterObservation).where(
                     WaterObservation.asset_id == asset_id,
-                    WaterObservation.observed_at == datetime.combine(obs.observed_at, datetime.min.time()),
+                    WaterObservation.observed_at == bulletin_observed_at(obs.observed_at),
                     WaterObservation.source_id == source.id,
                 )
             ).scalar_one_or_none()
@@ -222,8 +245,9 @@ def ingest_irsa_pdf(pdf_path: str, target_date: date, source_url: str = "") -> d
             
             # Add source tracking
             row["source_authority"] = "IRSA"
-            row["source_publication_time"] = datetime.utcnow()
-            row["source_parser_version"] = "irsa_scraper_v1.0"
+            # Printed bulletin date 06:00 PKT; NOT ingest time.
+            row["source_publication_time"] = bulletin_observed_at(obs.observed_at)
+            row["source_parser_version"] = "irsa_scraper_v1.2_column_authoritative"
             row["source_content_hash"] = content_hash
             row["source_priority"] = 1  # IRSA is highest priority
             
@@ -235,7 +259,7 @@ def ingest_irsa_pdf(pdf_path: str, target_date: date, source_url: str = "") -> d
                 quarantine = build_quarantine_record(
                     row, asset_id, validation,
                     source_record_id=raw_record_id,
-                    parser_version="irsa_scraper_v1.1_columns",
+                    parser_version="irsa_scraper_v1.2_column_authoritative",
                 )
                 if quarantine:
                     db.add(WaterObservationQuarantine(

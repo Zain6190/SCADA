@@ -709,7 +709,10 @@ class WaterFFDObservation(Base):
     # Readings
     observed_at: Mapped[date] = mapped_column(Date, nullable=False)
     gauge_level_ft: Mapped[Optional[float]] = mapped_column(Numeric)
-    discharge_cusecs: Mapped[Optional[float]] = mapped_column(Numeric)
+    discharge_cusecs: Mapped[Optional[float]] = mapped_column(Numeric)  # inflow
+    # Bulletin outflow, cusecs. Historically outflow (thousand cusecs) was
+    # wrongly stored in gauge_level_ft; see migration 020.
+    outflow_cusecs: Mapped[Optional[float]] = mapped_column(Numeric)
 
     # FFD-specific
     flood_status: Mapped[str] = mapped_column(Text, default="NORMAL")
