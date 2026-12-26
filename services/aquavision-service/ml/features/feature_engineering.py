@@ -371,25 +371,47 @@ class FloodFeatureBuilder:
             source_priority: If True, use best value per date (IRSA > FFD > Kaggle)
         """
         if source_priority:
-            # Use the v_best_observations view for source-aware queries
+            # Same ranking as v_best_observations, but rows that must not train
+            # are removed BEFORE ranking. The view ranks first, so a synthetic
+            # value (priority 4) hides the GloFAS value (priority 5) of that day.
             from sqlalchemy import text
             q = text("""
-                SELECT asset_id, observed_at, parameter, value, source, priority, data_origin
-                FROM aquavision.v_best_observations
-                WHERE asset_id = :asset_id
-                AND observed_at >= :start_date
-                AND observed_at <= :end_date
-                ORDER BY observed_at, parameter
+                SELECT DISTINCT ON (o.observed_at::date, v.parameter)
+                       o.asset_id, o.observed_at::date AS observed_at,
+                       v.parameter, v.value,
+                       o.source_authority AS source, o.data_origin
+                FROM aquavision.water_observations o
+                CROSS JOIN LATERAL (VALUES
+                    ('level', o.water_level_ft),
+                    ('inflow', o.inflow_cusecs),
+                    ('outflow', o.outflow_cusecs),
+                    ('discharge', o.discharge_cusecs)
+                ) AS v(parameter, value)
+                WHERE o.asset_id = :asset_id
+                AND o.observed_at::date >= :start_date
+                AND o.observed_at::date <= :end_date
+                AND v.value IS NOT NULL
+                AND COALESCE(o.source_authority, '') <> 'SOFT_OT'
+                AND UPPER(COALESCE(o.data_origin, 'REAL')) NOT IN ('SCENARIO', 'OFFICIAL_REPLAY')
+                AND (NOT :real_only
+                     OR UPPER(COALESCE(o.data_origin, 'REAL')) IN ('REAL', 'REANALYSIS'))
+                ORDER BY o.observed_at::date, v.parameter,
+                         COALESCE(o.source_priority, 99), o.observed_at DESC, o.id DESC
             """)
             rows = self.session.execute(q, {
                 "asset_id": asset_id,
                 "start_date": start_date,
                 "end_date": end_date,
+                "real_only": bool(real_only),
             }).fetchall()
             
             # Group by date
             by_date = {}
             for row in rows:
+                # Checked per value, not per day: a day can mix sources, and one
+                # IRSA value must not carry a Soft OT value in with it.
+                if not keep_training_row(row.data_origin, row.source, real_only):
+                    continue
                 dt = row.observed_at
                 if dt not in by_date:
                     by_date[dt] = {
@@ -397,20 +419,11 @@ class FloodFeatureBuilder:
                         "level": None, "inflow": None, "outflow": None, 
                         "discharge": None, "data_origin": "REAL", "source": None,
                     }
-                if row.parameter == "level":
-                    by_date[dt]["level"] = float(row.value)
-                elif row.parameter == "inflow":
-                    by_date[dt]["inflow"] = float(row.value)
-                elif row.parameter == "outflow":
-                    by_date[dt]["outflow"] = float(row.value)
-                elif row.parameter == "discharge":
-                    by_date[dt]["discharge"] = float(row.value)
+                if row.parameter in ("level", "inflow", "outflow", "discharge"):
+                    by_date[dt][row.parameter] = float(row.value)
                 by_date[dt]["source"] = row.source
                 by_date[dt]["data_origin"] = row.data_origin or "REAL"
-            return [
-                row for row in by_date.values()
-                if keep_training_row(row.get("data_origin"), row.get("source"), real_only)
-            ]
+            return list(by_date.values())
         
         # Original query (all sources merged)
         q = select(WaterObservation).where(

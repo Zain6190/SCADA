@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -71,18 +71,19 @@ def walk_forward_backtest(asset_id: int, horizon: int = 7, n_folds: int = 5) -> 
     from sqlalchemy.orm import Session
     from infrastructure.db.engine import SessionLocal
     from ml.features.feature_engineering import FloodFeatureBuilder
+    from scripts.retrain_all_models import REAL_ONLY, TRAIN_START
 
     with SessionLocal() as session:
         builder = FloodFeatureBuilder(session)
         end_date = datetime.utcnow()
-        start_date = end_date - timedelta(days=365 * 3)
+        start_date = TRAIN_START
 
         X, y, feature_names, weights = builder.build_training_table(
             asset_id=asset_id,
             start_date=start_date,
             end_date=end_date,
             forecast_horizon=horizon,
-            real_only=False,
+            real_only=REAL_ONLY,
             target_field="auto",
             source_priority=True,
         )
