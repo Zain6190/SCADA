@@ -104,8 +104,13 @@ def fill_gauge_from_ffd(
     level_ft: Optional[float],
     discharge_cusecs: Optional[float],
     source_url: str = "",
+    outflow_cusecs: Optional[float] = None,
 ) -> OfficialDay:
-    """River stations take FFD level and discharge when the IRSA day has none."""
+    """River stations take FFD level and flows when the IRSA day has none.
+
+    Outflow stays empty unless the bulletin gives one; it is never a copy of
+    the inflow.
+    """
     if day.asset_id not in GAUGE_ASSET_IDS:
         return day
     filled = False
@@ -117,7 +122,7 @@ def fill_gauge_from_ffd(
         if day.inflow_cusecs is None:
             day.inflow_cusecs = day.discharge_cusecs
         if day.outflow_cusecs is None:
-            day.outflow_cusecs = day.discharge_cusecs
+            day.outflow_cusecs = None if outflow_cusecs is None else float(outflow_cusecs)
         filled = True
     if filled and day.source_authority == "IRSA" and day.level_ft is None:
         day.source_authority = "FFD"
