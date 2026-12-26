@@ -16,6 +16,7 @@ import type {
   OperationalAlert, OperationalAsset, V2AssetPrediction, V2LeadTimeForecast, V2NationalOverview,
 } from '@/features/water/types'
 import { fmtNumber } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const QUICK_LINKS = [
   { label: 'Flood Map', href: '/water/flood-map', icon: MapIcon },
@@ -264,12 +265,12 @@ export default function WaterCommandCenterPage() {
   const assetsQuery = useQuery({
     queryKey: ['command-center', 'operational-assets'],
     queryFn: () => waterApi.getOperationalAssets(),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
   const alertsQuery = useQuery({
     queryKey: ['command-center', 'operational-alerts'],
     queryFn: () => waterApi.getOperationalAlerts({ limit: 50 }),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
   const overviewQuery = useQuery({
     queryKey: ['v2-national-overview'],

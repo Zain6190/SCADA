@@ -15,6 +15,7 @@ import type { MLPrediction, V2AssetReliability } from '@/features/water/types'
 import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import { fmtDateTime } from '@/lib/format'
 import V2PredictionsTab from './v2-tab'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const RISK_COLORS: Record<string, string> = {
   NORMAL: 'bg-ok-soft text-ok border-ok/25',
@@ -258,7 +259,7 @@ function FloodOutlookCard() {
       queryKey: ['ml-predictions', id],
       queryFn: () => waterApi.getMLPredictions(id, '7'),
       staleTime: 5 * 60_000,
-      refetchInterval: 60_000,
+      refetchInterval: REFRESH_INTERVAL,
     })),
   })
 

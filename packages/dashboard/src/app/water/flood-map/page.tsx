@@ -61,7 +61,7 @@ function FloodMapContent() {
               )}
               <Badge tone="sky">{displaySegments.length} segments</Badge>
               <Badge tone={streamStatus === 'live' ? 'emerald' : 'slate'}>
-                {streamStatus === 'live' ? 'Live push' : streamStatus === 'polling' ? 'Polling 30s' : 'Connecting'}
+                {streamStatus === 'live' ? 'Live push' : streamStatus === 'polling' ? 'Polling 5 min' : 'Connecting'}
               </Badge>
             </div>
           }

@@ -26,8 +26,9 @@ import type {
   WaiValidationResponse, WaiVerdict,
 } from '@/features/water/types'
 import { fmtNumber } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
-const REFRESH_MS = 60_000
+const REFRESH_MS = REFRESH_INTERVAL
 
 const PROVINCE_COLORS: Record<string, string> = {
   KPK: '#38bdf8',

@@ -15,6 +15,7 @@ import { waterApi } from '@/features/water/api'
 import { useAuth } from '@/context/AuthContext'
 import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const AMBER = 'bg-warn-soft text-warn'
 
@@ -63,7 +64,7 @@ function describeTick(r: any): string {
 
 // Comfortably longer than the ~14s these endpoints take, so a cycle always
 // settles before the next one is scheduled.
-const POLL_INTERVAL_MS = 30_000
+const POLL_INTERVAL_MS = REFRESH_INTERVAL
 
 export default function SoftOtPage() {
   return (

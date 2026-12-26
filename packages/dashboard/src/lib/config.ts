@@ -6,4 +6,6 @@ export const API_BASE_URL =
 
 export const PKT_OFFSET_MS = 5 * 60 * 60 * 1000
 
-export const REFRESH_INTERVAL = 60_000
+// The data changes every 6 hours at most (daily for IRSA), and every refresh
+// spends Neon's 5 GB monthly transfer. Actions in the UI still refresh at once.
+export const REFRESH_INTERVAL = 5 * 60_000

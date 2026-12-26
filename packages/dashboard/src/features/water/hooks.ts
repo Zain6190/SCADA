@@ -81,7 +81,7 @@ export function useOperationalAlerts(params: { status?: string; severity?: strin
   return useQuery({
     queryKey: waterKeys.operationalAlerts(params),
     queryFn: () => waterApi.getOperationalAlerts(params),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }
 
@@ -90,7 +90,7 @@ export function useWaterAlerts(params: { status?: string; severity?: string; lim
   return useQuery({
     queryKey: waterKeys.alerts(params),
     queryFn: () => waterApi.getOperationalAlerts(params),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }
 
@@ -98,7 +98,7 @@ export function useStressAlerts(params: { status?: string; severity?: string; re
   return useQuery({
     queryKey: waterKeys.stressAlerts(params),
     queryFn: () => waterApi.getStressAlerts(params),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }
 
@@ -229,7 +229,7 @@ export function useAssetNotes(assetId: number | null | undefined) {
     queryKey: waterKeys.assetNotes(assetId),
     queryFn: async () => mapOperationalNoteList(await waterApi.getAssetNotes(assetId as number)),
     enabled: !!assetId,
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }
 
@@ -264,6 +264,6 @@ export function usePipelineHealth() {
   return useQuery({
     queryKey: adminKeys.pipelineHealth(),
     queryFn: waterApi.getPipelineHealth,
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }

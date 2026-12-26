@@ -76,6 +76,10 @@ class FloodFeatureBuilder:
         self._weather_span: Optional[tuple] = None
         self._gee_cache: Dict[tuple, Optional[Dict]] = {}
         self._gee_span: Optional[tuple] = None
+        # The rows of the last training build. Every horizon of a station reads
+        # the same ~1.5 MB; fetching it once saves most of a retrain's transfer.
+        self._training_key: Optional[tuple] = None
+        self._training_rows: List[Dict] = []
     
     def build_training_table(
         self,
@@ -115,22 +119,32 @@ class FloodFeatureBuilder:
             target_field = resolve_target_field(self.session, asset_id)
 
         # Get all observations for this asset
-        observations = self._get_observations(
-            asset_id, start_date, end_date, 
-            real_only=real_only, source_priority=source_priority
+        training_key = (
+            asset_id, self._as_date(start_date), self._as_date(end_date),
+            bool(real_only), bool(source_priority),
         )
+        reuse = training_key == self._training_key
+        if not reuse:
+            self._training_key = None
+            self._training_rows = self._get_observations(
+                asset_id, start_date, end_date,
+                real_only=real_only, source_priority=source_priority
+            )
+        observations = [dict(row) for row in self._training_rows]
         
         if len(observations) < 12:
             logger.warning(f"Insufficient data for asset {asset_id}: {len(observations)} observations (need 12+)")
             empty = (np.array([]), np.array([]), [], np.array([]), [])
             return empty if return_dates else empty[:4]
 
-        self.prefetch_asset_features(
-            asset_id,
-            start_date,
-            end_date,
-            {row.get("date") for row in observations if row.get("date")},
-        )
+        if not reuse:
+            self.prefetch_asset_features(
+                asset_id,
+                start_date,
+                end_date,
+                {row.get("date") for row in observations if row.get("date")},
+            )
+            self._training_key = training_key
 
         # Build feature matrix
         features_list = []

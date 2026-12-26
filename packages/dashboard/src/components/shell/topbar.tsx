@@ -4,7 +4,7 @@
 import { useAuth } from '@/context/AuthContext'
 import { LogOut, Bell, Menu, User, BookOpen } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { API_BASE_URL } from '@/lib/config'
+import { API_BASE_URL, REFRESH_INTERVAL } from '@/lib/config'
 import Link from 'next/link'
 
 export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
@@ -20,7 +20,7 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
       if (!res.ok) throw new Error('bad')
       return (await res.json()) as { counts: { badge: number } }
     },
-    refetchInterval: 60_000,
+    refetchInterval: REFRESH_INTERVAL,
     retry: false,
   })
 
