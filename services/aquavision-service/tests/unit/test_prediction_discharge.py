@@ -35,12 +35,20 @@ class TestResolveTargetField:
         for aid in EXPLICIT_TARGETS:
             assert resolve_target_field(None, aid) != "auto"
 
-    def test_barrage_fallback_uses_data(self):
+    def test_barrages_map_to_discharge_whatever_the_row_mix(self):
+        # Soft OT / synthetic rows once pushed the inflow share over 30 % and
+        # flipped Panjnad to an inflow target with 69 training days.
+        session = MagicMock()
+        for aid in PHYSICS_ASSETS:
+            assert resolve_target_field(session, aid) == "discharge"
+        session.execute.assert_not_called()
+
+    def test_unknown_asset_fallback_uses_data(self):
         session = MagicMock()
         session.execute.return_value.mappings.return_value.one.return_value = {
             "total": 100, "n_inflow": 80, "n_discharge": 5,
         }
-        assert resolve_target_field(session, 5) == "inflow"
+        assert resolve_target_field(session, 98) == "inflow"
 
     def test_discharge_fallback_when_no_inflow(self):
         session = MagicMock()
