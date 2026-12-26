@@ -6,6 +6,9 @@
 **/venv
 **/.env
 **/.env.local
+**/service-account*.json
+# fetched GEE data comes from a mounted folder, not from the image
+services/ml-pipeline/Data
 **/*.pdf
 **/*.zip
 **/.pytest_cache

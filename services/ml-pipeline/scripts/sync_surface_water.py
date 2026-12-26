@@ -161,4 +161,6 @@ def run(csv_path: Path | None = None) -> dict:
 
 if __name__ == "__main__":
     csv_arg = sys.argv[1] if len(sys.argv) > 1 else None
-    run(Path(csv_arg) if csv_arg else None)
+    outcome = run(Path(csv_arg) if csv_arg else None)
+    if outcome["status"] != "success" or outcome.get("errors"):
+        sys.exit(1)  # the pipeline must see this as a failed stage

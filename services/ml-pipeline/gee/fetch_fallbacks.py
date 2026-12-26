@@ -25,10 +25,11 @@ from pathlib import Path
 
 import ee
 
+from gee.credentials import initialize, project
+from gee.fetch_state import atomic_write
 from gee.gee_fetch import load_regions, month_ranges
 
-PROJECT = os.getenv("GEE_PROJECT", "ibcp-scada-504513")
-SERVICE_ACCOUNT_KEY = Path(__file__).resolve().parent / "service-account.json"
+PROJECT = project()
 RAW_CSV = Path(__file__).resolve().parent.parent / "Data" / "raw" / "region_features.csv"
 
 IMERG_MONTHLY = "NASA/GPM_L3/IMERG_MONTHLY_V07"
@@ -159,7 +160,7 @@ def merge_into_csv(updates: dict[tuple[int, str], dict[str, float]]) -> None:
         if "et_mm_fallback" in fallback:
             row["et_mm_fallback"] = fallback["et_mm_fallback"]
 
-    with open(RAW_CSV, "w", newline="", encoding="utf-8") as fh:
+    with atomic_write(RAW_CSV) as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames, restval="")
         writer.writeheader()
         writer.writerows(rows)
@@ -176,11 +177,7 @@ def merge_into_csv(updates: dict[tuple[int, str], dict[str, float]]) -> None:
 
 
 def main() -> None:
-    credentials = ee.ServiceAccountCredentials(
-        None,
-        key_data=SERVICE_ACCOUNT_KEY.read_text(),
-    )
-    ee.Initialize(credentials, project=PROJECT)
+    initialize()
     print(f"[fetch_fallbacks] Authenticated with service account for project {PROJECT}")
 
     regions = load_regions()

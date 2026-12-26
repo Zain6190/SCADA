@@ -21,9 +21,11 @@ from pathlib import Path
 
 import ee
 
-PROJECT = os.getenv("GEE_PROJECT", "ibcp-scada-504513")
+from gee.credentials import initialize, project
+from gee.fetch_state import atomic_write
+
+PROJECT = project()
 DB_URL = os.getenv("DATABASE_URL", "")
-SERVICE_ACCOUNT_KEY = Path(__file__).resolve().parent / "service-account.json"
 # psycopg2 needs the plain postgresql:// DSN, not the SQLAlchemy dialect form.
 _PSYCOPG2_DSN = DB_URL.replace("postgresql+psycopg2://", "postgresql://")
 START_DATE = os.getenv("GEE_START_DATE", "2021-01-01")
@@ -246,11 +248,7 @@ def _fetch_start(existing: list[dict] | None) -> str:
 def main() -> None:
     import json as _json
 
-    credentials = ee.ServiceAccountCredentials(
-        None,
-        key_data=SERVICE_ACCOUNT_KEY.read_text(),
-    )
-    ee.Initialize(credentials, project=PROJECT)
+    initialize()
     print(f"[gee_fetch] Authenticated with service account for project {PROJECT}")
     regions = load_regions()
     regions_fc = ee.FeatureCollection(
@@ -319,12 +317,15 @@ def main() -> None:
             old = existing_by_key.get((int(row["region_id"]), row["month"][:10]))
             if old:
                 for column, value in old.items():
-                    if column not in row and value:
+                    if row.get(column) in (None, "") and value:
                         row[column] = value
     else:
         kept = []
         fieldnames = ["region_id", "month"] + list(datasets.keys())
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    # 0 and -1 are the placeholders for "no image yet"
+    if not any((r.get(c) or 0) > 0 for r in results for c in ("rainfall_mm", "et_mm", "ndvi")):
+        raise RuntimeError("GEE returned no values for any region; keeping the old CSV")
+    with atomic_write(path) as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames, restval="")
         writer.writeheader()
         for row in kept + results:

@@ -18,14 +18,12 @@ Safeguards:
       stage can never leave a run stuck in RUNNING forever.
     - Stale-run sweep at startup: any RUNNING run older than
       PIPELINE_STALE_AFTER is auto-failed before a new run starts.
-    - Data-integrity gate for the GEE source: with --with-fetch the orchestrator
-      runs the REAL gee.gee_fetch (not a stub). If GEE credentials are absent the
-      stage is recorded SKIPPED (never a silent FAILED+continue). If the fetch
-      cannot refresh Data/raw/region_features.csv (no creds / GEE error / no
-      mtime change) and the cached CSV is older than PIPELINE_MAX_CACHE_DAYS,
-      the core stages run with SYNC_DATA_STATUS=STALE so indicators are published
-      as quality_status='STALE' instead of 'VALID' - stale data cannot masquerade
-      as fresh.
+    - Data-integrity gate for the GEE source: if GEE cannot be read (no key, bad
+      key, GEE error) or the last successful fetch is older than
+      PIPELINE_MAX_CACHE_DAYS, no value is written. Only the newest period is
+      marked STALE, later stages are SKIPPED and the run is FAILED (exit code 1)
+      so the scheduler retries the next day. The age gate also covers runs
+      without --with-fetch and single stages.
 
 Stages (each is idempotent - upserts, so re-runs never duplicate rows):
 
@@ -40,10 +38,10 @@ Stages (each is idempotent - upserts, so re-runs never duplicate rows):
     run_risk_alerts                 MODEL alerts       -> water_alerts
     [optional] validate_preds       score forecasts against closed actuals
 
-gee_fetch, fetch_fallbacks and validate_preds are optional: fetch needs GEE
-credentials/network (SKIPPED otherwise), validation needs a closed forecast
-period (no-op until then). Fallback fetch only fills labelled IMERG/MOD16A2
-display values when primary CHIRPS/ERA5 is missing.
+fetch_smap and fetch_fallbacks are extras: their failure is a warning. If
+fetch_surface_water fails, its two dependent stages are skipped and the newest
+surface-water week is marked stale; WAI does not use that data. validate_preds
+is a no-op until a forecast period closes.
 
 Usage (run from services/ml-pipeline):
     python -m scripts.run_pipeline                    # core stages, no fetch
@@ -62,6 +60,9 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 
+from gee.credentials import credential_problem
+from gee.fetch_state import last_fetch, record_fetch
+
 ML_ROOT = Path(__file__).resolve().parent.parent
 DB_URL = os.getenv(
     "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
@@ -73,14 +74,20 @@ LOG_DIR = ML_ROOT / "logs"
 LOCK_KEY = int(os.getenv("PIPELINE_LOCK_KEY", "1463592275"))  # stable bigint advisory-lock key
 STAGE_TIMEOUT = int(os.getenv("PIPELINE_STAGE_TIMEOUT", "1800"))  # seconds per stage
 STALE_AFTER = os.getenv("PIPELINE_STALE_AFTER", "2 hours")
-MAX_CACHE_DAYS = int(os.getenv("PIPELINE_MAX_CACHE_DAYS", "7"))  # max cached-CSV age before STALE
+MAX_CACHE_DAYS = int(os.getenv("PIPELINE_MAX_CACHE_DAYS", "7"))  # max days since the last real GEE fetch
 RAW_CSV = ML_ROOT / "Data" / "raw" / "region_features.csv"
 SURFACE_WATER_CSV = ML_ROOT / "Data" / "raw" / "surface_water.csv"
 
 STAGES = ["sync_indicators", "fetch_surface_water", "sync_surface_water",
-          "propagate_surface_water", "compute_spi",
-          "build_dataset", "train_wai", "train_anomaly", "predict_weekly",
+          "propagate_surface_water", "compute_spi", "predict_weekly",
           "run_risk_alerts", "validate_preds"]
+# Stages that read region_features.csv and publish from it.
+FEATURE_STAGES = {"sync_indicators", "compute_spi", "predict_weekly", "run_risk_alerts"}
+# Stages that publish the result of fetch_surface_water.
+SURFACE_STAGES = {"sync_surface_water", "propagate_surface_water"}
+# Training is never part of a scheduled run: a new model must be compared with
+# the live one first. Run by hand: --stage build_dataset / train_wai / train_anomaly
+EXIT_BUSY = 3  # another run holds the lock; nothing was done
 MODULE_OVERRIDES = {"build_dataset": "gee.build_dataset",
                     "train_wai": "models.train_wai",
                     "train_anomaly": "models.train_anomaly",
@@ -195,21 +202,6 @@ def cancel_run(run_pk: int) -> bool:
         return res.rowcount == 1
 
 
-def _gee_credentials_file() -> Path:
-    """Default OAuth credentials file from `earthengine authenticate`."""
-    return Path(os.path.expanduser("~/.config/earthengine/credentials"))
-
-
-def gee_configured() -> bool:
-    """True when real GEE auth is available: service-account key env var or the
-    saved `earthengine authenticate` OAuth credentials."""
-    return bool(
-        os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-        or os.getenv("EARTHENGINE_TOKEN")
-        or _gee_credentials_file().exists()
-    )
-
-
 def csv_mtime() -> float | None:
     """Epoch mtime of the raw features CSV, or None if it doesn't exist."""
     try:
@@ -218,11 +210,31 @@ def csv_mtime() -> float | None:
         return None
 
 
-def csv_age_days() -> float | None:
-    m = csv_mtime()
-    if m is None:
-        return None
-    return (datetime.now(timezone.utc).timestamp() - m) / 86400.0
+def stale_reason() -> str | None:
+    """Why the raw features are too old to publish, or None when fresh.
+
+    Measured from the last successful GEE fetch, never from the file's mtime.
+    """
+    fetched_at = last_fetch(RAW_CSV)
+    if fetched_at is None:
+        return "no record of a successful GEE fetch for this CSV"
+    age = (datetime.now(timezone.utc) - fetched_at).total_seconds() / 86400.0
+    if age > MAX_CACHE_DAYS:
+        return f"last successful GEE fetch was {age:.1f} days ago (limit {MAX_CACHE_DAYS})"
+    return None
+
+
+def mark_latest_stale(table: str = "water_indicators_weekly") -> int:
+    """Flag only the newest period as stale. No value and no older period changes."""
+    sets = {
+        "water_indicators_weekly": "quality_status = 'STALE', data_status = 'Stale'",
+        "surface_water_weekly": "data_status = 'stale'",
+    }[table]
+    with engine().begin() as conn:
+        return conn.execute(text(
+            f"UPDATE aquavision.{table} SET {sets} WHERE week_start_date = "
+            f"(SELECT max(week_start_date) FROM aquavision.{table})"
+        )).rowcount
 
 
 def record_skipped_stage(run_pk: int, run_id: str, stage: str, log_path: str,
@@ -337,8 +349,36 @@ def _parse_stage(stage: str, output: str, code: int) -> dict:
     return summary
 
 
+def fetch_features(run_pk: int, run_id: str, stage_results: list[dict],
+                   warnings: list[str]) -> str | None:
+    """Refresh the raw CSV from GEE. Returns the problem, or None on success."""
+    before = csv_mtime()
+    summary = run_stage(run_pk, run_id, "gee_fetch", module="gee.gee_fetch")
+    fetched_at = datetime.now(timezone.utc)
+    stage_results.append(summary)
+    if summary["status"] == "FAILED":
+        lines = [ln.strip() for ln in summary["output"].splitlines() if ln.strip()]
+        return f"gee_fetch failed: {lines[-1][:200] if lines else 'no output'}"
+    if csv_mtime() in (None, before):
+        return "gee_fetch ran but did not refresh the CSV"
+
+    # Extras: the CHIRPS/ERA5 refresh stands on its own without them.
+    for stage, module, env, note in (
+        ("fetch_smap", "gee.fetch_smap", None, "soil moisture not refreshed"),
+        ("fetch_fallbacks", "gee.fetch_fallbacks", {"FALLBACK_RECENT": "1"},
+         "primary indicators still published"),
+    ):
+        extra = run_stage(run_pk, run_id, stage, module=module, env_extra=env)
+        if extra["status"] == "FAILED":
+            extra["error_count"] = 0
+            warnings.append(f"{stage} failed; {note}")
+        stage_results.append(extra)
+    record_fetch(RAW_CSV, fetched_at)
+    return None
+
+
 def finalize(run_pk: int, run_id: str, stages: list[dict], data_period: str | None,
-             warnings: list[str], errors: list[str]) -> None:
+             warnings: list[str], errors: list[str]) -> str:
     written = sum(s["records_written"] for s in stages)
     skipped = sum(s["records_skipped"] for s in stages)
     read = sum(s["records_read"] for s in stages)
@@ -372,6 +412,7 @@ def finalize(run_pk: int, run_id: str, stages: list[dict], data_period: str | No
     )
     print(f"[pipeline:{run_id}] final status: {status} "
           f"(written={written} skipped={skipped} warnings={warn_n + len(warnings)} errors={err_n})")
+    return status
 
 
 def main() -> None:
@@ -398,7 +439,7 @@ def main() -> None:
     if not acquire_lock(lock_conn):
         print("[pipeline] another run is in progress; aborting this invocation")
         lock_conn.close()
-        return
+        sys.exit(EXIT_BUSY)
 
     try:
         run_pk, run_id = create_run(trigger)
@@ -406,7 +447,7 @@ def main() -> None:
         print(f"[pipeline] could not create pipeline run: {exc}")
         release_lock(lock_conn)
         lock_conn.close()
-        return
+        sys.exit(1)
 
     try:
         update_run(run_pk, status="RUNNING", log_path=str(LOG_DIR / run_id))
@@ -417,86 +458,68 @@ def main() -> None:
         warnings: list[str] = []
         errors: list[str] = []
         data_period: str | None = None
-        stale_data = False  # when True, sync marks indicators STALE instead of VALID
+
+        def skip(stage: str, reason: str) -> None:
+            log = LOG_DIR / run_id / f"{stage}.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(f"[{stage}] SKIPPED - {reason}\n", encoding="utf-8")
+            record_skipped_stage(run_pk, run_id, stage, str(log), reason)
+
+        blocked: str | None = None  # once set, no later stage runs
+        surface_ok = True
 
         for stage in stages:
-            if stage == "gee_fetch":
-                log = LOG_DIR / run_id / "gee_fetch.log"
-                if not gee_configured():
-                    # No credentials: honest SKIPPED (never a silent FAILED+continue).
-                    log.parent.mkdir(parents=True, exist_ok=True)
-                    age = csv_age_days()
-                    if age is None:
-                        reason = "no GEE credentials and no cached CSV"
-                    else:
-                        reason = f"no GEE credentials; using cached CSV (age {age:.1f}d)"
-                    log.write_text(f"[gee_fetch] SKIPPED - {reason}\n")
-                    warnings.append(f"gee_fetch: {reason}")
-                    record_skipped_stage(run_pk, run_id, "gee_fetch", str(log), reason)
-                    if age is None or age > MAX_CACHE_DAYS:
-                        stale_data = True
-                        age_txt = "missing" if age is None else f"{age:.1f}d"
-                        warnings.append(f"data source STALE (CSV age {age_txt} > "
-                                        f"{MAX_CACHE_DAYS}d); indicators will be marked STALE")
-                    continue
-
-                # Real GEE fetch. If it does not refresh the CSV, treat as stale.
-                before = csv_mtime()
-                summary = run_stage(run_pk, run_id, "gee_fetch",
-                                    module="gee.gee_fetch")
-                after = csv_mtime()
-                if summary["status"] != "SUCCESS":
-                    warnings.append("gee_fetch failed; using cached CSV")
-                    summary["error_count"] = 0
-                elif after is None or after == before:
-                    warnings.append("gee_fetch ran but did not refresh the CSV")
-                    summary["error_count"] = 0
-                else:
-                    stage_results.append(summary)
-                    smap = run_stage(run_pk, run_id, "fetch_smap",
-                                     module="gee.fetch_smap")
-                    if smap["status"] != "SUCCESS":
-                        smap["error_count"] = 0
-                        warnings.append(
-                            "fetch_smap failed; soil-moisture columns missing from CSV")
-                    stage_results.append(smap)
-
-                    fallback = run_stage(
-                        run_pk, run_id, "fetch_fallbacks",
-                        module="gee.fetch_fallbacks",
-                        env_extra={"FALLBACK_RECENT": "1"},
-                    )
-                    if fallback["status"] != "SUCCESS":
-                        fallback["error_count"] = 0
-                        warnings.append(
-                            "fetch_fallbacks failed; primary indicators still published")
-                    stage_results.append(fallback)
+            if blocked:
+                skip(stage, blocked)
                 continue
+
+            if stage == "gee_fetch":
+                problem = credential_problem()
+                if problem:
+                    skip(stage, problem)
+                else:
+                    problem = fetch_features(run_pk, run_id, stage_results, warnings)
+                if problem:
+                    n = mark_latest_stale()
+                    errors.append(f"STALE: {problem}; {n} newest WAI rows marked STALE, "
+                                  "no values written")
+                    blocked = "GEE data was not refreshed"
+                continue
+
+            if stage in FEATURE_STAGES:
+                # also covers runs without --with-fetch and single stages
+                problem = stale_reason()
+                if problem:
+                    n = mark_latest_stale()
+                    errors.append(f"STALE: {problem}; {n} newest WAI rows marked STALE, "
+                                  "no values written")
+                    blocked = "GEE data is stale"
+                    skip(stage, blocked)
+                    continue
 
             if stage == "fetch_surface_water":
-                if not gee_configured():
-                    log = LOG_DIR / run_id / "fetch_surface_water.log"
-                    log.parent.mkdir(parents=True, exist_ok=True)
-                    reason = "no GEE credentials; keeping cached surface_water.csv"
-                    log.write_text(f"[fetch_surface_water] SKIPPED - {reason}\n")
-                    warnings.append(f"fetch_surface_water: {reason}")
-                    record_skipped_stage(run_pk, run_id, "fetch_surface_water",
-                                          str(log), reason)
-                    continue
-                sw = run_stage(run_pk, run_id, "fetch_surface_water",
-                               module="gee.surface_water")
-                if sw["status"] == "FAILED":
-                    sw["error_count"] = 0
-                    warnings.append(
-                        "fetch_surface_water failed; using cached surface_water.csv")
-                stage_results.append(sw)
+                problem = credential_problem()
+                if problem:
+                    skip(stage, problem)
+                else:
+                    sw = run_stage(run_pk, run_id, stage, module="gee.surface_water")
+                    if sw["status"] == "FAILED":
+                        sw["error_count"] = 0
+                        problem = "fetch_surface_water failed"
+                    stage_results.append(sw)
+                if problem:
+                    # WAI does not use this data, so the run goes on without it;
+                    # the catch-up job retries because this stage did not succeed
+                    surface_ok = False
+                    n = mark_latest_stale("surface_water_weekly")
+                    warnings.append(f"STALE: surface water: {problem}; {n} newest rows marked stale")
                 continue
 
-            summary = run_stage(
-                run_pk, run_id, stage,
-                module=MODULE_OVERRIDES.get(stage),
-                env_extra={"SYNC_DATA_STATUS": "STALE"} if (stage == "sync_indicators" and stale_data) else None,
-            )
+            if stage in SURFACE_STAGES and not surface_ok:
+                skip(stage, "surface water was not refreshed")
+                continue
+
+            summary = run_stage(run_pk, run_id, stage, module=MODULE_OVERRIDES.get(stage))
             stage_results.append(summary)
             if stage == "validate_preds" and summary["status"] == "FAILED":
                 # optional stage: a scoring failure must not fail a run whose
@@ -504,6 +527,7 @@ def main() -> None:
                 summary["error_count"] = 0
                 warnings.append("validate_preds failed; closed-week scoring "
                                 "skipped for this run")
+                continue
             if stage == "sync_indicators":
                 m = re.search(r"across (\d{4}-\d{2}-\d{2}) \.\. (\d{4}-\d{2}-\d{2})",
                               summary["output"])
@@ -511,8 +535,10 @@ def main() -> None:
                     data_period = m.group(2)[:7]
             if summary["status"] == "FAILED":
                 errors.append(f"{stage} failed (stage status {summary['status']})")
+                blocked = f"{stage} failed"
 
-        finalize(run_pk, run_id, stage_results, data_period, warnings, errors)
+        failed = finalize(run_pk, run_id, stage_results, data_period, warnings,
+                          errors) == "FAILED"
     except Exception as exc:  # noqa: BLE001 - any failure must be observable
         print(f"[pipeline] unexpected failure: {exc}")
         try:
@@ -521,8 +547,6 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - DB may be down
             pass
         failed = True
-    else:
-        failed = False
     finally:
         release_lock(lock_conn)
         lock_conn.close()

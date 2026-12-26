@@ -20,6 +20,8 @@ from pathlib import Path
 import psycopg2
 import requests
 
+from gee.fetch_state import atomic_write
+
 DB_URL = os.getenv("DATABASE_URL", "")
 _PSYCOPG2_DSN = DB_URL.replace("postgresql+psycopg2://", "postgresql://")
 START_DATE = os.getenv("GEE_START_DATE", "2021-01-01")
@@ -79,8 +81,8 @@ def fetch_soil_moisture(lat: float, lon: float, start: str, end: str) -> dict[st
     result = {}
     for mk, vals in monthly.items():
         result[mk] = {
-            "sm_surface": round(sum(vals["sm_surface"]) / len(vals["sm_surface"]), 6) if vals["sm_surface"] else 0.0,
-            "sm_rootzone": round(sum(vals["sm_rootzone"]) / len(vals["sm_rootzone"]), 6) if vals["sm_rootzone"] else 0.0,
+            "sm_surface": round(sum(vals["sm_surface"]) / len(vals["sm_surface"]), 6) if vals["sm_surface"] else None,
+            "sm_rootzone": round(sum(vals["sm_rootzone"]) / len(vals["sm_rootzone"]), 6) if vals["sm_rootzone"] else None,
         }
     return result
 
@@ -123,11 +125,15 @@ def main() -> None:
         for row in reader:
             key = (int(row["region_id"]), row["month"][:7])
             sm = all_sm.get(key, {"sm_rootzone": None, "sm_surface": None})
-            row["sm_rootzone"] = sm["sm_rootzone"]
-            row["sm_surface"] = sm["sm_surface"]
+            for column in ("sm_rootzone", "sm_surface"):
+                # an empty answer must not wipe a value fetched earlier
+                if sm[column] is not None:
+                    row[column] = sm[column]
+                else:
+                    row.setdefault(column, "")
             rows.append(row)
 
-    with open(RAW_CSV, "w", newline="", encoding="utf-8") as fh:
+    with atomic_write(RAW_CSV) as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)

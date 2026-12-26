@@ -28,6 +28,21 @@ COMPONENTS = (
 RAW_CHECK_SOURCE = "region_features.csv re-derived with the documented 6-feature composite"
 
 
+# The pipeline fetches weekly; one spare day covers the next-day retry.
+FETCH_STALE_AFTER_DAYS = 8
+
+
+def fetch_is_stale(last_fetch_at: Optional[datetime], quality_status, now: datetime) -> bool:
+    """Stale when the pipeline said so, or when no fetch has succeeded lately.
+
+    The second part matters when the scheduler is off: nothing is left running
+    to mark the row, so an old VALID must not keep looking fresh.
+    """
+    if quality_status == "STALE" or last_fetch_at is None:
+        return True
+    return (now - last_fetch_at).total_seconds() > FETCH_STALE_AFTER_DAYS * 86400
+
+
 def _f(value) -> Optional[float]:
     if value is None:
         return None
@@ -235,6 +250,13 @@ class GetWaiTodayUseCase:
         now = datetime.now(timezone.utc)
         source_future = bool(source_observed and source_observed.date() > now.date())
         freshness = (now.date() - week).days if week <= now.date() else None
+        last_fetch_at = first.get("source_snapshot_mtime")
+        is_stale = fetch_is_stale(last_fetch_at, first.get("quality_status"), now)
+        fetched_text = (
+            f"Last successful satellite fetch: {last_fetch_at.date().isoformat()}."
+            if last_fetch_at
+            else "No successful satellite fetch is recorded."
+        )
 
         missing: List[str] = []
         for key, label, _weight, note in COMPONENTS:
@@ -308,13 +330,9 @@ class GetWaiTodayUseCase:
             ),
             WaiCheck(
                 key="freshness",
-                label="Week is fresh",
-                status="pass" if freshness is not None and freshness <= 14 else "warn",
-                detail=(
-                    f"Latest published week is {freshness} day(s) old."
-                    if freshness is not None
-                    else "Latest published week is in the future."
-                ),
+                label="Satellite data is fresh",
+                status="warn" if is_stale else "pass",
+                detail=("STALE. " if is_stale else "") + fetched_text,
             ),
         ]
 
@@ -339,7 +357,7 @@ class GetWaiTodayUseCase:
             verdict = "UNVERIFIABLE"
             verdict_label = "Unverifiable"
             verdict_detail = cross.note
-        elif cross.status == "VERIFIED" and complete:
+        elif cross.status == "VERIFIED" and complete and not is_stale:
             verdict = "VERIFIED"
             verdict_label = "Verified"
             verdict_detail = (
@@ -352,6 +370,8 @@ class GetWaiTodayUseCase:
             reasons = []
             if not complete:
                 reasons.append("rainfall/ET are not finalized")
+            if is_stale:
+                reasons.append("the satellite data is stale")
             if cross.status == "NOT_COMPARABLE":
                 reasons.append("the raw source does not cover this week")
             elif cross.status == "MISMATCH":
@@ -380,6 +400,8 @@ class GetWaiTodayUseCase:
             is_complete_period=first.get("is_complete_period"),
             missing_components=missing,
             freshness_days=freshness,
+            last_fetch_at=last_fetch_at,
+            is_stale=is_stale,
             source_observed_in_future=source_future,
             source_snapshot_sha256=source.sha256,
             source_snapshot_mtime=source.mtime,

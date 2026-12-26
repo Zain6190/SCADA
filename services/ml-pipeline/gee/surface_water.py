@@ -27,10 +27,13 @@ from pathlib import Path
 import ee
 import psycopg2
 
+from gee.credentials import initialize, project
+from gee.fetch_state import atomic_write
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-PROJECT = os.getenv("GEE_PROJECT", "ibcp-scada-504513")
+PROJECT = project()
 DB_URL = os.getenv(
     "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
 )
@@ -231,11 +234,7 @@ def main(
     end_date: str | None = None,
 ) -> None:
     """Run surface water detection and export to CSV."""
-    key_path = Path(__file__).resolve().parent / "service-account.json"
-    ee.Initialize(
-        ee.ServiceAccountCredentials(None, key_data=key_path.read_text()),
-        project=PROJECT,
-    )
+    initialize()
     print(f"[surface_water] Authenticated with service account for project {PROJECT}", flush=True)
 
     # Default: last 4 weeks
@@ -270,6 +269,9 @@ def main(
             print(f"[surface_water] WARNING: week {ws} failed: {e}", flush=True)
             continue
 
+    if not all_rows:
+        raise RuntimeError("no surface-water week could be fetched; keeping the old CSV")
+
     # Write CSV, merging with existing rows so a partial-window run cannot
     # wipe earlier weeks (fetched window replaces, older weeks survive).
     RAW_DIR.mkdir(parents=True, exist_ok=True)
@@ -296,7 +298,7 @@ def main(
     ]
     merged = kept + all_rows
     merged.sort(key=lambda r: (str(r["region_id"]), str(r["week_start_date"])))
-    with open(path, "w", newline="", encoding="utf-8") as fh:
+    with atomic_write(path) as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(merged)

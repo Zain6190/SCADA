@@ -64,6 +64,8 @@ services:
       - ./services/aquavision-service/data/models:/app/data/models
       # Earth Engine personal credentials (P5 GEE feature pipeline), read-only.
       - ${GEE_CREDENTIALS_DIR:-C:/Users/haris/.config/earthengine}:/root/.config/earthengine:ro
+      # The WAI cross-check reads the same CSV the scheduler fetched.
+      - ./services/ml-pipeline/Data:/ml-pipeline/Data:ro
     networks:
       - scada-net
     healthcheck:
@@ -86,7 +88,12 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required - copy .env.example to .env and set your Neon connection string}
       ML_PIPELINE_ROOT: /ml-pipeline
       GEE_PROJECT: ${GEE_PROJECT:-}
+      GEE_SERVICE_ACCOUNT_FILE: /run/secrets/gee/service-account.json
     volumes:
+      # GEE service-account key for the WAI pipeline: read-only, never in the image.
+      - ${GEE_SERVICE_ACCOUNT_DIR:-./services/ml-pipeline/gee}:/run/secrets/gee:ro
+      # Fetched GEE data must survive a container rebuild.
+      - ./services/ml-pipeline/Data:/ml-pipeline/Data
       - ./services/aquavision-service/models:/app/models
       - ./services/aquavision-service/data/models:/app/data/models
       - ${GEE_CREDENTIALS_DIR:-C:/Users/haris/.config/earthengine}:/root/.config/earthengine:ro

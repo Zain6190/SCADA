@@ -131,6 +131,8 @@ class WaiProvenance(BaseModel):
     is_complete_period: Optional[bool] = None
     missing_components: List[str]
     freshness_days: Optional[int] = None
+    last_fetch_at: Optional[datetime] = None
+    is_stale: bool = False
     source_observed_in_future: bool = False
     source_snapshot_sha256: Optional[str] = None
     source_snapshot_mtime: Optional[datetime] = None

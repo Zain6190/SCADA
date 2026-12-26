@@ -36,6 +36,7 @@ import numpy as np
 from sqlalchemy import create_engine, text
 
 from gee.build_labels import compute_wai, classify
+from gee.fetch_state import last_fetch
 
 ML_ROOT = Path(__file__).resolve().parent.parent
 RAW_CSV = ML_ROOT / "Data" / "raw" / "region_features.csv"
@@ -44,10 +45,6 @@ DB_URL = os.getenv(
 )
 SOURCE_VERSION = os.getenv("GEE_SOURCE_VERSION", "GEE-CHIRPS/ERA5-JRC-2026.8")
 MODEL_VERSION = os.getenv("GEE_WAI_VERSION", "composite-v1.0")
-# Set by the orchestrator when the source CSV could not be refreshed: rows are
-# published as quality_status='STALE' + data_status='Stale' instead of VALID so
-# stale satellite data can never be presented as fresh.
-FORCE_STALE = os.getenv("SYNC_DATA_STATUS", "").strip().upper() == "STALE"
 
 _engine = None
 
@@ -116,7 +113,9 @@ def _in_bounds(value, lo, hi) -> bool:
     return lo <= float(value) <= hi
 
 
-def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], int]:
+def build_rows(
+    feats: pd.DataFrame, districts: list[int], fetched_at: datetime | None = None
+) -> tuple[list[dict], int]:
     """Per district-month -> indicator row with WAI, severity, anomalies and
     completeness/quality. Returns (valid_rows, skipped_count).
 
@@ -130,6 +129,7 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
     labeled = labeled[labeled["region_id"].isin(districts)].copy()
     labeled["month"] = pd.to_datetime(labeled["month"])
 
+    observed_until = pd.Timestamp((fetched_at or datetime.now(timezone.utc)).date())
     rows: list[dict] = []
     skipped = 0
     for _, r in labeled.sort_values(["region_id", "month"]).iterrows():
@@ -226,14 +226,14 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
                 coverage_percent=_num(100.0) if complete else None,
                 observation_count=expected if complete else None,
                 expected_observation_count=expected,
-                quality_status=(
-                    "STALE" if FORCE_STALE and complete else ("VALID" if complete else "PARTIAL")
-                ),
-                data_status="Stale" if FORCE_STALE else "Actual",
+                quality_status="VALID" if complete else "PARTIAL",
+                data_status="Actual",
                 data_quality="Fallback" if fallback_sources else "Good",
                 data_provider="GEE+NASA" if fallback_sources else "GEE",
                 source_version=row_source_version,
-                source_observed_at=r["month"] + pd.offsets.MonthEnd(0),
+                # a month still in progress is observed up to the fetch, not
+                # up to a month end that has not happened yet
+                source_observed_at=min(r["month"] + pd.offsets.MonthEnd(0), observed_until),
             )
         )
     return rows, skipped
@@ -241,14 +241,16 @@ def build_rows(feats: pd.DataFrame, districts: list[int]) -> tuple[list[dict], i
 
 def upsert_rows(rows: list[dict]) -> None:
     snapshot_sha = hashlib.sha256(RAW_CSV.read_bytes()).hexdigest()
-    snapshot_mtime = datetime.fromtimestamp(RAW_CSV.stat().st_mtime, tz=timezone.utc)
+    # the real fetch time when known; the file's own time otherwise
+    snapshot_mtime = last_fetch(RAW_CSV) or datetime.fromtimestamp(
+        RAW_CSV.stat().st_mtime, tz=timezone.utc)
     eng = engine()
     with eng.begin() as conn:
         for r in rows:
             conn.execute(
                 text(
                     """
-                    INSERT INTO aquavision.water_indicators_weekly
+                    INSERT INTO aquavision.water_indicators_weekly AS cur
                         (region_id, week_start_date, week_number, year,
                          period_start, period_end, is_complete_period,
                          coverage_percent, observation_count,
@@ -298,7 +300,18 @@ def upsert_rows(rows: list[dict]) -> None:
                         source_snapshot_sha256 = EXCLUDED.source_snapshot_sha256,
                         source_snapshot_mtime = EXCLUDED.source_snapshot_mtime,
                         last_validated_at = now(),
-                        updated_at = now()
+                        -- only when the numbers changed: re-publishing the same
+                        -- data must not look like an update
+                        updated_at = CASE WHEN
+                            (cur.rainfall_mm_30day, cur.et_mm_8day, cur.sm_rootzone,
+                             cur.sm_surface, cur.wai_score, cur.severity,
+                             cur.is_complete_period)
+                            IS DISTINCT FROM
+                            (EXCLUDED.rainfall_mm_30day, EXCLUDED.et_mm_8day,
+                             EXCLUDED.sm_rootzone, EXCLUDED.sm_surface,
+                             EXCLUDED.wai_score, EXCLUDED.severity,
+                             EXCLUDED.is_complete_period)
+                            THEN now() ELSE cur.updated_at END
                     """
                 ),
                 {
@@ -334,9 +347,6 @@ def upsert_rows(rows: list[dict]) -> None:
                 },
             )
     print(f"[sync_indicators] Upserted {len(rows)} indicator rows")
-    if FORCE_STALE:
-        n_stale = sum(1 for r in rows if r["quality_status"] == "STALE")
-        print(f"[sync_indicators] Marked {n_stale} rows STALE (source CSV not refreshed)")
 
 
 def run() -> dict:
@@ -347,7 +357,7 @@ def run() -> dict:
     if not districts:
         raise RuntimeError("No districts found in shared.regions")
 
-    rows, skipped = build_rows(feats, districts)
+    rows, skipped = build_rows(feats, districts, last_fetch(RAW_CSV))
     if not rows:
         raise RuntimeError("No valid district-months to sync")
 
