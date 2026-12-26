@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +23,11 @@ from sqlalchemy import text
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("retrain_all")
+
+# Same policy as ml/train_flood_model.py: every real observation since 2022,
+# nothing synthetic. The weekly run used 3 years with synthetic rows included.
+TRAIN_START = datetime(2022, 1, 1)
+REAL_ONLY = True
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models" / "flood_xgb"
 CLASSIFIER_DIR = Path(__file__).resolve().parent.parent / "data" / "models"
@@ -76,14 +81,14 @@ def train_flood_predictor(asset_id: int, asset_name: str, horizons=[3, 7, 14, 30
 
         for horizon in horizons:
             end_date = datetime.utcnow()
-            start_date = end_date - timedelta(days=365 * 3)
+            start_date = TRAIN_START
 
             X, y, feature_names, weights = builder.build_training_table(
                 asset_id=asset_id,
                 start_date=start_date,
                 end_date=end_date,
                 forecast_horizon=horizon,
-                real_only=False,
+                real_only=REAL_ONLY,
                 target_field=target_field,
                 source_priority=True,
             )
@@ -138,14 +143,14 @@ def train_highflow_predictor(asset_id: int, asset_name: str, horizons=[7, 14, 30
 
         for horizon in horizons:
             end_date = datetime.utcnow()
-            start_date = end_date - timedelta(days=365 * 3)
+            start_date = TRAIN_START
 
             X, y, feature_names, weights = builder.build_training_table(
                 asset_id=asset_id,
                 start_date=start_date,
                 end_date=end_date,
                 forecast_horizon=horizon,
-                real_only=False,
+                real_only=REAL_ONLY,
                 target_field=target_field,
                 source_priority=True,
             )
@@ -199,6 +204,8 @@ def train_flood_classifier(asset_id: int, asset_name: str, horizons=(7, 14, 30))
                      ORDER BY f.id DESC LIMIT 1) AS flood_status
             FROM aquavision.water_observations wo
             WHERE wo.asset_id = :asset_id
+            AND COALESCE(wo.source_authority, '') <> 'SOFT_OT'
+            AND UPPER(COALESCE(wo.data_origin, 'REAL')) IN ('REAL', 'REANALYSIS')
             AND (wo.inflow_cusecs IS NOT NULL OR wo.discharge_cusecs IS NOT NULL)
             ORDER BY wo.observed_at
         """), {"asset_id": asset_id}).mappings().all()
