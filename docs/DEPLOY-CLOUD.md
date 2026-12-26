@@ -50,8 +50,10 @@ Config lives in the repo:
 - **Public site:** change the demo passwords (`admin/admin123`, …) in Portal Access.
 - **Models:** shipped in the image from git. Railway containers don't share disk and reset
   on redeploy, so retrain locally → commit → push to update them.
-- **Earth Engine:** uses a personal credential file and is not available in the cloud.
-  Leave `GEE_PROJECT` unset; GEE data already in Neon is still used.
+- **Earth Engine:** WAI is refreshed only by the local scheduler, with a service-account
+  key mounted from `GEE_SERVICE_ACCOUNT_DIR`. Put no GEE key on Railway and leave
+  `GEE_PROJECT` unset. The cloud site shows what the local scheduler wrote to Neon,
+  including STALE.
 - Every push to `main` redeploys the services whose watch paths changed.
 - Memory measured locally: API ~290 MB, scheduler ~75 MB.
 

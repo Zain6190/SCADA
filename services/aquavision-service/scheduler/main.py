@@ -298,6 +298,9 @@ def job_train_models():
             release_pipeline_lock(conn, pipeline_type)
 
 
+WAI_EXIT_BUSY = 3  # scripts.run_pipeline: another run holds the lock
+
+
 def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
     """Run the weekly WAI prediction + alert pipeline."""
     import subprocess
@@ -316,7 +319,7 @@ def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
             logger.info("Starting WAI pipeline (sync_indicators, predict_weekly, run_risk_alerts)...")
             result = subprocess.run(
                 [sys.executable, "-m", "scripts.run_pipeline", "--with-fetch",
-                 "--trigger", "SCHEDULED"],
+                 "--trigger", trigger],
                 cwd=ml_root,
                 capture_output=True,
                 text=True,
@@ -325,6 +328,9 @@ def job_run_wai_pipeline(trigger: str = "SCHEDULED"):
             if result.returncode == 0:
                 complete_pipeline_run(conn, run_id, "SUCCESS")
                 logger.info("WAI pipeline complete")
+            elif result.returncode == WAI_EXIT_BUSY:
+                complete_pipeline_run(conn, run_id, "CANCELLED", "another WAI run was in progress")
+                logger.warning("WAI pipeline not started - another run in progress")
             else:
                 complete_pipeline_run(conn, run_id, "FAILED", result.stdout[-500:] if result.stdout else result.stderr[-500:])
                 logger.error(f"WAI pipeline failed: rc={result.returncode}")
@@ -416,9 +422,10 @@ def job_wai_catchup():
     The schedule library has no missed-run catch-up: a container restart
     around the Sunday 04:00 UTC window silently loses a whole week (observed
     in production - no SCHEDULED WAI run was ever recorded). This job runs
-    daily at 04:15 UTC and once at startup. If no SUCCESS or
-    PARTIAL_SUCCESS exists for the WAI pipeline in the last 7 days (or none
-    at all), it fires job_run_wai_pipeline(trigger="CATCHUP"), so a missed
+    daily at 04:15 UTC and once at startup. Only a run that finished AND really
+    fetched both GEE features and surface water counts as done; a run whose
+    fetch failed or was skipped is retried the next day. Otherwise it fires
+    job_run_wai_pipeline(trigger="CATCHUP"), so a missed
     Sunday slot is repaired no later than Monday morning. A run in progress
     is excluded because job_run_wai_pipeline reuses the advisory lock.
     """
@@ -426,10 +433,17 @@ def job_wai_catchup():
         last_success = conn.execute(
             text(
                 """
-                SELECT MAX(completed_at)
-                FROM aquavision.pipeline_runs
-                WHERE pipeline_type IN ('wai_weekly_pipeline', 'WAI_PIPELINE')
-                  AND status IN ('SUCCESS', 'PARTIAL_SUCCESS')
+                SELECT MAX(r.completed_at)
+                FROM aquavision.pipeline_runs r
+                WHERE r.pipeline_type = 'wai_weekly_pipeline'
+                  AND r.status IN ('SUCCESS', 'PARTIAL_SUCCESS')
+                  AND 2 = (
+                      SELECT COUNT(DISTINCT s.stage_name)
+                      FROM aquavision.pipeline_run_stages s
+                      WHERE s.run_id = r.run_id
+                        AND s.stage_name IN ('gee_fetch', 'fetch_surface_water')
+                        AND s.status IN ('SUCCESS', 'PARTIAL_SUCCESS')
+                  )
                 """
             )
         ).scalar()

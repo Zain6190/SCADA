@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 ML_ROOT = Path(__file__).resolve().parents[3] / "ml-pipeline"
+sys.path.append(str(ML_ROOT))  # run_pipeline imports the gee package
 
 
 def _load_run_pipeline():

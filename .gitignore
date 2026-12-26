@@ -99,3 +99,5 @@ e2e-results/
 # Neon database dump: contains password hashes, never commit
 neon_backup.sql
 /backups/
+# fetch time record written next to the raw GEE CSV
+services/ml-pipeline/Data/raw/*.fetch.json
