@@ -15,7 +15,9 @@ logger = logging.getLogger("aquavision.api.stream")
 
 router = APIRouter(tags=["Live"])
 
-TICK_SECONDS = 2.0
+# Ingestion writes every few hours. Checking every 2 seconds kept the Neon
+# compute awake for as long as a flood map was open.
+TICK_SECONDS = 60.0
 PING_SECONDS = 15.0
 MIN_EMIT_GAP_SECONDS = 1.0
 
@@ -113,9 +115,15 @@ async def event_stream():
     baseline = await asyncio.to_thread(read_signals)
     last_emit = {kind: 0.0 for kind in EVENT_KINDS}
     pending: Set[str] = set()
-    last_ping = time.monotonic()
+    last_ping = last_read = time.monotonic()
     while True:
-        await asyncio.sleep(TICK_SECONDS)
+        await asyncio.sleep(min(TICK_SECONDS, PING_SECONDS))
+        if time.monotonic() - last_ping >= PING_SECONDS:
+            yield ": ping\n\n"
+            last_ping = time.monotonic()
+        if time.monotonic() - last_read < TICK_SECONDS:
+            continue
+        last_read = time.monotonic()
         try:
             current = await asyncio.to_thread(read_signals)
         except Exception as exc:
@@ -129,17 +137,14 @@ async def event_stream():
                 yield f"event: {kind}\ndata: {{}}\n\n"
                 last_emit[kind] = now
                 pending.discard(kind)
-        if now - last_ping >= PING_SECONDS:
-            yield ": ping\n\n"
-            last_ping = now
 
 
 @router.get("/stream")
 async def stream_events():
     """Push refresh hints when flood-map inputs change (DB change detection).
 
-    The client keeps its 30s polling fallback; SSE only makes repaints arrive
-    in ~2-3s instead of up to 30s.
+    The client also polls every 5 minutes; SSE makes repaints arrive within
+    about a minute.
     """
     return StreamingResponse(
         event_stream(),

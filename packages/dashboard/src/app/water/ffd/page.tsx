@@ -11,6 +11,7 @@ import { Spinner, EmptyState, ErrorState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import { fmtNumber } from '@/lib/format'
 import type { FFDObservation } from '@/features/water/types'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const STATUS_BADGE_TONE: Record<string, 'emerald' | 'sky' | 'amber' | 'violet' | 'red' | 'slate'> = {
   NORMAL: 'emerald',
@@ -64,7 +65,7 @@ export default function FFDPage() {
     fetchData()
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible' && !ingesting) fetchData(true)
-    }, 60_000)
+    }, REFRESH_INTERVAL)
     return () => clearInterval(timer)
   }, [ingesting])
 

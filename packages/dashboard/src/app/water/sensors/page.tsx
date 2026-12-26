@@ -10,6 +10,7 @@ import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, EmptyState, ErrorState } from '@/components/ui/state'
 import { fmtDateTime } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
 
@@ -56,7 +57,7 @@ export default function SensorsPage() {
     loadAll()
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') loadAll()
-    }, 60_000)
+    }, REFRESH_INTERVAL)
     return () => clearInterval(timer)
   }, [])
 

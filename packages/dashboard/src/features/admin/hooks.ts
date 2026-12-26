@@ -1,5 +1,6 @@
 // packages/dashboard/src/features/admin/hooks.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { REFRESH_INTERVAL } from '@/lib/config'
 import {
   adminApi,
   type UserPatch,
@@ -36,7 +37,7 @@ export function useAuditLog(limit = 100) {
   return useQuery({
     queryKey: [...adminKeys.audit(), limit],
     queryFn: () => adminApi.listAudit(limit),
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
   })
 }
 

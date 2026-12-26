@@ -4,6 +4,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { waterApi } from './api'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
 
@@ -362,7 +363,7 @@ export function useFloodMapState() {
   const overview = useQuery({
     queryKey: ['flood-map', 'overview'],
     queryFn: fetchOverview,
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
     staleTime: 15_000,
     retry: 1,
   })
@@ -370,7 +371,7 @@ export function useFloodMapState() {
   const territory = useQuery({
     queryKey: ['flood-map', 'territory'],
     queryFn: fetchTerritory,
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
     staleTime: 15_000,
     retry: 1,
   })
@@ -378,13 +379,13 @@ export function useFloodMapState() {
   const districtForecast = useQuery({
     queryKey: ['flood-map', 'district-forecast'],
     queryFn: fetchDistrictForecast,
-    refetchInterval: 30_000,
+    refetchInterval: REFRESH_INTERVAL,
     staleTime: 15_000,
     retry: 1,
   })
 
   // SSE refresh hints: the server pushes when flood-map inputs change, so
-  // repaints land in ~2-3s instead of waiting for the 30s polling fallback.
+  // repaints land within about a minute instead of waiting for the next poll.
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting')
   useEffect(() => {
     if (typeof window === 'undefined' || typeof EventSource === 'undefined') {

@@ -18,10 +18,11 @@ import type {
   V2AccuracyDetail,
 } from '@/features/water/types'
 import { fmtNumber } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const HORIZONS = [3, 7, 14] as const
 const WEEK_OPTIONS = [4, 8, 16, 24]
-const REFRESH_MS = 60_000
+const REFRESH_MS = REFRESH_INTERVAL
 
 const CI_METHOD_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   quantile_q10_q90: { label: 'Quantile 80% CI', tone: 'ok' },

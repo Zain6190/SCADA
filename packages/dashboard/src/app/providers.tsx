@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { REFRESH_INTERVAL } from '@/lib/config'
 import { AuthProvider } from '@/context/AuthContext'
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -13,7 +14,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           queries: {
             retry: 1,
             refetchOnWindowFocus: true,
-            staleTime: 30_000,
+            staleTime: REFRESH_INTERVAL,
           },
         },
       })

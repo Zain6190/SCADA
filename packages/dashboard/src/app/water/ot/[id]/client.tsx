@@ -13,6 +13,7 @@ import { waterApi } from '@/features/water/api'
 import { useAuth } from '@/context/AuthContext'
 import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber, fmtDateTime } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
 
@@ -80,7 +81,9 @@ export function OtDeviceClient() {
   useEffect(() => {
     if (!id) return
     load()
-    const t = setInterval(load, 10000)
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') load()
+    }, REFRESH_INTERVAL)
     return () => clearInterval(t)
   }, [id])
 

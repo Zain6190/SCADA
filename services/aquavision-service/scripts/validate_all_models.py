@@ -58,7 +58,7 @@ def get_assets_with_models():
     return results
 
 
-def walk_forward_backtest(asset_id: int, horizon: int = 7, n_folds: int = 5) -> dict:
+def walk_forward_backtest(asset_id: int, horizon: int = 7, n_folds: int = 5, builder=None) -> dict:
     """Walk-forward backtest with expanding chronological window.
 
     Fold 1: Train [0:fold_size]        → Test [fold_size:2*fold_size]
@@ -74,7 +74,10 @@ def walk_forward_backtest(asset_id: int, horizon: int = 7, n_folds: int = 5) -> 
     from scripts.retrain_all_models import REAL_ONLY, TRAIN_START
 
     with SessionLocal() as session:
-        builder = FloodFeatureBuilder(session)
+        if builder is None:
+            builder = FloodFeatureBuilder(session)
+        else:
+            builder.session = session  # keeps the rows it already fetched
         end_date = datetime.utcnow()
         start_date = TRAIN_START
 
@@ -544,12 +547,16 @@ def main():
     assets = get_assets_with_models()
     logger.info(f"Found {len(assets)} assets with trained models")
 
+    from ml.features.feature_engineering import FloodFeatureBuilder
+
     all_results = []
     horizons = [3, 7, 14, 30]
 
     for asset in assets:
         aid = asset["id"]
         name = asset["name"]
+        # one builder per station, so its data is fetched once for all horizons
+        builder = FloodFeatureBuilder(None)
 
         for horizon in horizons:
             model_key = f"{aid}_{horizon}"
@@ -560,7 +567,7 @@ def main():
 
             logger.info(f"Validating {name} horizon {horizon}d ...")
 
-            metrics = walk_forward_backtest(aid, horizon)
+            metrics = walk_forward_backtest(aid, horizon, builder=builder)
 
             if "error" in metrics:
                 logger.warning(f"  SKIPPED: {metrics['error']}")

@@ -24,6 +24,7 @@ import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import type { MLAnomalyPoint, MLAnomalyHistory } from '@/features/water/types'
 import { fmtNumber, fmtDateTime, timeAgo } from '@/lib/format'
+import { REFRESH_INTERVAL } from '@/lib/config'
 
 const GRID = 'rgb(var(--chart-grid))'
 const AXIS = 'rgb(var(--chart-axis))'
@@ -92,7 +93,7 @@ export function AssetAnomalyTab() {
   const summary = useQuery({
     queryKey: ['ml-anomaly-summary', windowDays],
     queryFn: () => waterApi.getMLAnomalySummary(windowDays),
-    refetchInterval: 60_000,
+    refetchInterval: REFRESH_INTERVAL,
     staleTime: 30_000,
   })
 
@@ -115,7 +116,7 @@ export function AssetAnomalyTab() {
     queryKey: ['ml-anomaly-history', assetId, windowDays],
     queryFn: () => waterApi.getMLAnomalyHistory(assetId as number, windowDays),
     enabled: assetId != null,
-    refetchInterval: 60_000,
+    refetchInterval: REFRESH_INTERVAL,
     staleTime: 30_000,
   })
 
