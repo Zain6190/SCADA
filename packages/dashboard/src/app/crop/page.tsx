@@ -62,11 +62,10 @@ export default function CropOverviewPage() {
       <div className="space-y-6">
         <PageHeader
           title="Crop Yield Overview"
+          simulation
           description="Regional yield forecasts and crop health (simulation data, API-ready structure)."
           accent={CROP}
           icon={<Sprout className="h-6 w-6" />}
-          badge={<Badge tone="slate">Simulation data</Badge>}
-          updatedAt="2026-08-06T08:00:00"
           action={<Badge tone="emerald">Kharif 2026</Badge>}
         />
 

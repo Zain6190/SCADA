@@ -120,6 +120,8 @@ services:
         # baked into the static export at build time (runtime env does not
         # reach a static bundle); browser on host resolves localhost only
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8100}
+        NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-local}
+        GIT_SHA: ${GIT_SHA:-}
     container_name: ibcp-frontend
     restart: unless-stopped
     ports:

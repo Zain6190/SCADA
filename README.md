@@ -120,7 +120,9 @@ Water domain (`/water/*`):
 - `GET /water/operational/assets` - List water assets
 - `GET /water/operational/assets/{id}` - Asset detail
 - `GET /water/operational/alerts` - List alerts
-- `GET /water/operational/ffd` - FFD flood bulletins
+- `GET /water/operational/ffd` - Newest FFD flood bulletin (`history=true` for all)
+- `GET /water/operational/alerts/summary` - Alert counts by status and severity
+- `GET /water/freshness` - Age of IRSA, FFD, WAI and surface-water data
 - `POST /water/operational/ffd/ingest` - Trigger FFD ingestion
 - `GET /water/operational/impact/{id}` - Downstream impact
 - `GET /water/ot/devices` - Soft PLC/RTU devices

@@ -10,6 +10,7 @@ import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { Badge, SeverityBadge } from '@/components/ui/badge'
 import { Spinner, EmptyState } from '@/components/ui/state'
 import {
+  useAlertSummary,
   useOperationalAlerts,
   useAckOperationalAlert,
   useResolveOperationalAlert,
@@ -42,6 +43,7 @@ export default function AdminAlertsPage() {
   const [testBusy, setTestBusy] = useState(false)
 
   const alertsQuery = useOperationalAlerts()
+  const summary = useAlertSummary().data
   const ack = useAckOperationalAlert()
   const resolve = useResolveOperationalAlert()
 
@@ -82,11 +84,13 @@ export default function AdminAlertsPage() {
     return true
   })
 
+  // Server totals: the list below holds only the newest alerts.
+  const byStatus = summary?.by_status
   const counts = {
-    all: allAlerts.length,
-    new: allAlerts.filter((a) => a.status === 'NEW').length,
-    acked: allAlerts.filter((a) => a.status === 'ACKNOWLEDGED').length,
-    resolved: allAlerts.filter((a) => a.status === 'RESOLVED').length,
+    all: byStatus ? Object.values(byStatus).reduce((sum, n) => sum + n, 0) : '—',
+    new: byStatus ? byStatus.NEW ?? 0 : '—',
+    acked: byStatus ? byStatus.ACKNOWLEDGED ?? 0 : '—',
+    resolved: byStatus ? byStatus.RESOLVED ?? 0 : '—',
   }
 
   return (

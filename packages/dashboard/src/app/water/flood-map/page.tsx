@@ -33,7 +33,7 @@ function FloodMapContent() {
     assets, ffdWarnings, floodClassifications,
     ffdMarkers,
     territories, regionAlerts, districtForecasts, selectedDistrict, selectedTerritory, alertedPopulation,
-    setSelectedDistrict, newestObservedAt,
+    setSelectedDistrict,
     scenarioBusy, scenarioMessage, runScenarioFault,
     streamStatus,
   } = useFloodMapState()
@@ -48,9 +48,9 @@ function FloodMapContent() {
       <div className="space-y-4">
         <PageHeader
           title="Flood Arrival Map"
+          sources={['irsa', 'ffd']}
           description="Where a flood wave goes next and when it arrives — click a station for downstream impact, or a district for exposure."
           icon={<Map className="h-6 w-6" />}
-          updatedAt={newestObservedAt}
           action={
             <div className="flex items-center gap-2">
               {regionAlerts.length > 0 && (
@@ -61,7 +61,7 @@ function FloodMapContent() {
               )}
               <Badge tone="sky">{displaySegments.length} segments</Badge>
               <Badge tone={streamStatus === 'live' ? 'emerald' : 'slate'}>
-                {streamStatus === 'live' ? 'Live push' : streamStatus === 'polling' ? 'Polling 5 min' : 'Connecting'}
+                {streamStatus === 'live' ? 'Auto-refresh on' : streamStatus === 'polling' ? 'Polling 5 min' : 'Connecting'}
               </Badge>
             </div>
           }

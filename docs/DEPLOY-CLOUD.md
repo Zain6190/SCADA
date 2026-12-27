@@ -42,6 +42,9 @@ Config lives in the repo:
 
 1. Add New Project → this repo → Root Directory **`packages/dashboard`**.
 2. Environment variable: `NEXT_PUBLIC_API_BASE_URL=https://<railway api domain>` (no trailing slash).
+   The build stops when it is missing, points to localhost, is not https, or does not answer
+   `/health/live`. To build while the API is down, set `SKIP_API_CHECK=1` for that build.
+   When a change adds API endpoints, redeploy Railway first: Vercel deploys by itself on push.
    It is baked in at build time, so redeploy after changing it.
 3. Deploy. CORS already allows `https://*.vercel.app` (`main.py`).
 

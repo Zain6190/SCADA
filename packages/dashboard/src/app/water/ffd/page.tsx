@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { CloudRain, Download } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
@@ -9,7 +10,8 @@ import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, EmptyState, ErrorState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
-import { fmtNumber } from '@/lib/format'
+import { waterKeys } from '@/features/water/hooks'
+import { fmtDate } from '@/lib/format'
 import type { FFDObservation } from '@/features/water/types'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
@@ -42,6 +44,7 @@ const RIVER_DOT: Record<string, string> = {
 }
 
 export default function FFDPage() {
+  const queryClient = useQueryClient()
   const [observations, setObservations] = useState<FFDObservation[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -94,12 +97,16 @@ export default function FFDPage() {
         })
       }
       await fetchData(true)
+      queryClient.invalidateQueries({ queryKey: waterKeys.freshness() })
     } catch (e: any) {
       setError(e.message)
     } finally {
       setIngesting(false)
     }
   }
+
+  // The server returns one bulletin, so every row carries the same date.
+  const bulletinDate = observations[0]?.observed_at
 
   const byRiver = observations.reduce((acc, obs) => {
     const river = obs.river_name || 'Unknown'
@@ -118,8 +125,10 @@ export default function FFDPage() {
       <div className="space-y-6">
         <PageHeader
           title="FFD Flood Bulletins"
+          sources={['ffd']}
           description="Pakistan Meteorological Department — Flood Forecasting Division"
           icon={<CloudRain className="h-6 w-6" />}
+          badge={bulletinDate && <Badge tone="neutral">Bulletin of {fmtDate(bulletinDate)}</Badge>}
           accent="bg-brand-soft text-brand"
           action={
             <button
@@ -210,7 +219,7 @@ export default function FFDPage() {
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-ink-subtle">
                           <span>Trend: {o.forecast_trend}</span>
-                          <span>{o.observed_at}</span>
+                          <span>{fmtDate(o.observed_at)}</span>
                         </div>
                       </CardBody>
                     </Card>

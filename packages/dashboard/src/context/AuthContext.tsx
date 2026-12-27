@@ -5,8 +5,7 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import { useRouter } from 'next/navigation'
 import axios from 'axios'
 import { modulesForUser } from '@/lib/rbac'
-
-const API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8100'
+import { API_BASE_URL as API_URL } from '@/lib/config'
 
 const TOKEN_KEY = 'access_token'
 const USER_KEY = 'user'

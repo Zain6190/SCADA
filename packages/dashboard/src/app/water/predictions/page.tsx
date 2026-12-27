@@ -78,6 +78,7 @@ export default function PredictionsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Predictions"
+          sources={['irsa', 'wai']}
           description="ML-powered forecasts for flood risk and water stress"
           icon={<TrendingUp className="h-6 w-6" />}
         />

@@ -7,6 +7,7 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip as RTooltip,
   CartesianGrid, ReferenceLine, Legend,
 } from 'recharts'
+import { isOpenAlert } from '@/lib/alerts'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
@@ -112,7 +113,7 @@ export function AssetDetailClient() {
     Discharge: obs.discharge_cusecs ? Math.round(obs.discharge_cusecs) : null,
   }))
 
-  const activeAlerts = alerts.filter((a) => a.status !== 'RESOLVED')
+  const activeAlerts = alerts.filter(isOpenAlert)
   const latestFlood = alerts.find((a) => a.flood_severity)
 
   const submitNote = (e: React.FormEvent) => {
@@ -145,6 +146,7 @@ export function AssetDetailClient() {
       <div className="space-y-6">
         <PageHeader
           title={asset.canonical_name}
+          sources={['irsa']}
           description={`${asset.asset_type.replace('_', ' ')} \u00b7 ${asset.river || '\u2014'} \u00b7 ${asset.province || '\u2014'}`}
           icon={<span className="text-lg">{asset.asset_type === 'dam' ? '\u{1F3D7}' : '\u{26F0}'}</span>}
           badge={

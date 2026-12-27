@@ -22,6 +22,12 @@ export function fmtDate(value: string | null | undefined): string {
   return format(date, 'dd MMM yyyy')
 }
 
+export function fmtMonth(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = parseISO(value)
+  return isValid(date) ? format(date, 'MMMM yyyy') : value
+}
+
 export function fmtDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   const date = typeof value === 'string' ? parseISO(value) : value

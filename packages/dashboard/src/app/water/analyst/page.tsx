@@ -564,9 +564,9 @@ export default function AnalystWorkspacePage() {
       <div className="space-y-5">
         <PageHeader
           title="Analyst Workspace"
-          description="Live 3-, 7-, and 14-day forecasts from the trained model. Open a horizon for the full reading."
+          sources={['irsa']}
+          description="3-, 7-, and 14-day forecasts from the trained model. Open a horizon for the full reading."
           icon={<BarChart3 className="h-6 w-6" />}
-          updatedAt={prediction?.timestamp}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <select

@@ -47,7 +47,8 @@ export default function AnomaliesPage() {
       <div className="space-y-6">
         <PageHeader
           title="Anomaly Detection"
-          description="Isolation Forest scores on live observations, plus regional rainfall and evapotranspiration anomalies."
+          sources={['irsa', 'wai']}
+          description="Isolation Forest scores on official observations, plus regional rainfall and evapotranspiration anomalies."
           icon={<ShieldAlert className="h-6 w-6" />}
           badge={
             <Badge tone="amber">

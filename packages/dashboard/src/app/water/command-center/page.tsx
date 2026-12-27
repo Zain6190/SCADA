@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Waves, AlertTriangle, Map as MapIcon, Radio, LineChart, Bell, TrendingUp, ShieldCheck,
 } from 'lucide-react'
+import { isOpenAlert } from '@/lib/alerts'
+import { useAlertSummary, useWaterOverview } from '@/features/water/hooks'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardBody } from '@/components/ui/card'
@@ -15,7 +17,7 @@ import { ReliabilityBadge } from '@/features/water/reliability-badge'
 import type {
   OperationalAlert, OperationalAsset, V2AssetPrediction, V2LeadTimeForecast, V2NationalOverview,
 } from '@/features/water/types'
-import { fmtNumber } from '@/lib/format'
+import { fmtMonth, fmtNumber } from '@/lib/format'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
 const QUICK_LINKS = [
@@ -269,7 +271,7 @@ export default function WaterCommandCenterPage() {
   })
   const alertsQuery = useQuery({
     queryKey: ['command-center', 'operational-alerts'],
-    queryFn: () => waterApi.getOperationalAlerts({ limit: 50 }),
+    queryFn: () => waterApi.getOperationalAlerts({ open_only: true, limit: 50 }),
     refetchInterval: REFRESH_INTERVAL,
   })
   const overviewQuery = useQuery({
@@ -289,7 +291,9 @@ export default function WaterCommandCenterPage() {
 
   const assets = assetsQuery.data ?? []
   const forecasts = realForecasts(overviewQuery.data)
-  const openAlerts = (alertsQuery.data ?? []).filter((alert) => alert.status !== 'RESOLVED')
+  const national = useWaterOverview().data
+  const openCount = useAlertSummary().data?.open
+  const openAlerts = (alertsQuery.data ?? []).filter(isOpenAlert)
   const observed = assets.filter(hasOfficialReading)
   const ages = observed
     .map((asset) => asset.data_age_hours)
@@ -324,14 +328,16 @@ export default function WaterCommandCenterPage() {
       <div className="space-y-6">
         <PageHeader
           title="AquaVision Command Center"
+          sources={['irsa', 'ffd', 'wai']}
           description={description}
           icon={<Waves className="h-6 w-6" />}
-          updatedAt={overviewQuery.data?.timestamp}
           badge={
-            <Badge tone={modelAlerts.length > 0 || openAlerts.length > 0 ? 'amber' : 'emerald'}>
-              {modelAlerts.length + openAlerts.length > 0
-                ? `${modelAlerts.length + openAlerts.length} active alert${modelAlerts.length + openAlerts.length === 1 ? '' : 's'}`
-                : 'All clear'}
+            <Badge tone={openCount == null ? 'slate' : openCount + modelAlerts.length > 0 ? 'amber' : 'emerald'}>
+              {openCount == null
+                ? 'Alerts unknown'
+                : openCount + modelAlerts.length > 0
+                  ? `${openCount} open${overviewQuery.isSuccess ? ` · ${modelAlerts.length} forecast` : ''}`
+                  : 'All clear'}
             </Badge>
           }
         />
@@ -384,10 +390,12 @@ export default function WaterCommandCenterPage() {
               <Card className="px-4 py-3">
                 <p className="text-[10px] uppercase tracking-wider text-ink-subtle">National WAI</p>
                 <p className="text-xl font-bold text-ink">
-                  {overviewQuery.data?.national_wai != null ? fmtNumber(overviewQuery.data.national_wai) : '—'}
+                  {national?.regions_monitored ? fmtNumber(national.avg_wai_score) : '—'}
                 </p>
                 <p className="text-[11px] text-ink-subtle">
-                  {overviewQuery.data?.national_status ?? 'No model WAI'}
+                  {national?.regions_monitored
+                    ? `${national.national_status} · ${fmtMonth(national.week_start_date)}${national.is_provisional ? ', provisional' : ''}`
+                    : 'No WAI on record'}
                 </p>
               </Card>
               <Card className="px-4 py-3">

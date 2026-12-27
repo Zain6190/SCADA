@@ -2,6 +2,29 @@
 // Raw contract types mirroring the AquaVision FastAPI DTOs.
 import type { SeverityLevel } from '@/lib/severity'
 
+export type SourceKey = 'irsa' | 'ffd' | 'wai' | 'surface_water'
+export type FreshnessStatus = 'LIVE' | 'DELAYED' | 'STALE' | 'UNKNOWN'
+
+export interface Freshness {
+  checked_at: string
+  sources: Array<{
+    key: SourceKey
+    label: string
+    status: FreshnessStatus
+    /** What the newest data covers, e.g. "bulletin 15 Oct 2026". */
+    period: string
+    observed_on: string | null
+    last_fetch_at: string | null
+  }>
+}
+
+/** Counted by the server over every alert, not over one page of the list. */
+export interface AlertSummary {
+  open: number
+  by_status: Record<string, number>
+  open_by_severity: Record<string, number>
+}
+
 export interface WaterOverview {
   week_start_date: string | null
   regions_monitored: number
@@ -11,6 +34,12 @@ export interface WaterOverview {
   national_status: string
   /** When the latest period was last refreshed by the pipeline. */
   last_updated_at?: string | null
+  is_provisional?: boolean
+  avg_rainfall_mm_30day?: number | null
+  rainfall_regions?: number
+  rainfall_below_normal_regions?: number
+  avg_et_mm_8day?: number | null
+  et_regions?: number
 }
 
 export interface WaterIndicator {
@@ -636,8 +665,12 @@ export interface PipelineHealth {
     records_stored: number | null
   } | null
   data_freshness: {
+    /** Since the last successful run, which may have found nothing new. */
     irsa_hours: number | null
     ffd_hours: number | null
+    /** Since the newest reading or bulletin itself. */
+    irsa_data_hours?: number | null
+    ffd_data_hours?: number | null
   }
   recent_runs: PipelineRunRow[]
   summary: Record<string, number>

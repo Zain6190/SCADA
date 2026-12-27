@@ -96,6 +96,8 @@ def upsert_row(engine, row: dict, prev_area: float | None) -> None:
             " prev_water_area_km2 = EXCLUDED.prev_water_area_km2, "
             " change_pct = EXCLUDED.change_pct, "
             " cloud_pct = EXCLUDED.cloud_pct, "
+            # a successful fetch clears the 'stale' mark of an earlier failure
+            " data_status = EXCLUDED.data_status, "
             " source_version = EXCLUDED.source_version"
         ),
         {

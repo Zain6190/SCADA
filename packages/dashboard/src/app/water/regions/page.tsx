@@ -152,6 +152,7 @@ export default function RegionsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Water Regions"
+          sources={['wai']}
           description="Monthly GEE water indicators by province and district — satellite-derived, not simulated."
           icon={<MapPin className="h-6 w-6" />}
           action={

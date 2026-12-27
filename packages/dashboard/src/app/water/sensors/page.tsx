@@ -10,9 +10,7 @@ import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, EmptyState, ErrorState } from '@/components/ui/state'
 import { fmtDateTime } from '@/lib/format'
-import { REFRESH_INTERVAL } from '@/lib/config'
-
-const API = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
+import { API_BASE_URL as API, REFRESH_INTERVAL } from '@/lib/config'
 
 interface SensorStatus {
   status: string
@@ -91,8 +89,9 @@ export default function SensorsPage() {
     <AppShell>
       <div className="space-y-6">
         <PageHeader
-          title="Real-Time Sensors"
-          description="Monitor live sensor data from IoT devices pushing to the ingestion API"
+          title="Sensor Feed"
+          simulation
+          description="Readings pushed to the ingestion API by the Soft OT simulator and test devices"
           icon={<Radio className="h-6 w-6" />}
           accent="bg-ok-soft text-ok"
         />
@@ -127,7 +126,7 @@ export default function SensorsPage() {
             <Card>
               <CardHeader
                 title="Software PLC / RTU"
-                subtitle="Live Soft OT devices replace one-off test POSTs. Setpoints stay in the simulator."
+                subtitle="Soft OT devices replace one-off test POSTs. Setpoints stay in the simulator."
                 icon={<Send className="h-5 w-5" />}
                 accent="bg-brand-soft text-brand"
               />

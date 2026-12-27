@@ -36,6 +36,7 @@ export default function AdminAssetsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Asset Management"
+          sources={['irsa']}
           description="View all water infrastructure assets and their current readings."
           icon={<Workflow className="h-6 w-6" />}
           accent={AMBER}

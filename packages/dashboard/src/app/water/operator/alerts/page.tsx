@@ -129,6 +129,7 @@ export default function OperatorAlertsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Operational Alerts"
+          sources={['irsa', 'ffd']}
           description="Full workflow: Ack → Investigate → Escalate → Resolve"
           icon={<Bell className="h-6 w-6" />}
           accent="bg-crit-soft text-crit"

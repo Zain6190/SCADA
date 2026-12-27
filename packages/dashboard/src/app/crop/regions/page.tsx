@@ -58,11 +58,10 @@ export default function CropRegionsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Regional Crop Forecast"
+          simulation
           description="Seasonal yield forecast and crop-health status per province (simulation data, API-ready structure)."
           accent={CROP}
           icon={<MapPin className="h-6 w-6" />}
-          badge={<Badge tone="slate">Simulation data</Badge>}
-          updatedAt="2026-08-06T08:00:00"
         />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

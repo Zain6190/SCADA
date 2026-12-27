@@ -18,7 +18,7 @@ import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { KpiCard } from '@/components/ui/kpi'
 import { Spinner, ErrorState } from '@/components/ui/state'
-import { usePipelineHealth, useOperationalAlerts, useWaterAssets } from '@/features/water/hooks'
+import { usePipelineHealth, useOperationalAlerts, useAlertSummary, useWaterAssets } from '@/features/water/hooks'
 import { fmtNumber } from '@/lib/format'
 import { timeAgo } from '@/lib/format'
 
@@ -69,15 +69,15 @@ export default function AdminDashboardPage() {
   const alerts = alertsQuery.data ?? []
   const assets = assetsQuery.data ?? []
 
-  const openAlerts = alerts.filter((a) => a.status !== 'RESOLVED')
-  const newAlerts = alerts.filter((a) => a.status === 'NEW')
-  const criticalAlerts = alerts.filter((a) => (a.severity as string) === 'CRITICAL' && a.status !== 'RESOLVED')
+  const summary = useAlertSummary().data
+  const openBy = (severity: string) => (summary ? summary.open_by_severity[severity] ?? 0 : '—')
 
   return (
     <AppShell>
       <div className="space-y-6">
         <PageHeader
           title="Admin Dashboard"
+          sources={['irsa', 'ffd', 'wai', 'surface_water']}
           description="Pipeline health, alert statistics, and system overview."
           icon={<Activity className="h-6 w-6" />}
           accent={AMBER}
@@ -99,8 +99,8 @@ export default function AdminDashboardPage() {
           />
           <KpiCard
             label="Open Alerts"
-            value={openAlerts.length}
-            detail={`${newAlerts.length} new · ${criticalAlerts.length} critical`}
+            value={summary?.open ?? '—'}
+            detail={`${summary?.by_status.NEW ?? '—'} new · ${openBy('CRITICAL')} critical`}
             icon={Bell}
             accent="bg-warn-soft text-warn"
           />
@@ -113,8 +113,8 @@ export default function AdminDashboardPage() {
           />
           <KpiCard
             label="IRSA Freshness"
-            value={health?.data_freshness?.irsa_hours != null ? `${health.data_freshness.irsa_hours.toFixed(1)}h` : '—'}
-            detail="Hours since last IRSA data"
+            value={health?.data_freshness?.irsa_data_hours != null ? `${health.data_freshness.irsa_data_hours.toFixed(1)}h` : '—'}
+            detail="Hours since the newest IRSA reading"
             icon={Clock}
             accent="bg-brand-soft text-brand"
           />
@@ -148,12 +148,12 @@ export default function AdminDashboardPage() {
                   <PipelineRow
                     name="IRSA Data Ingestion"
                     run={health?.last_irsa_run}
-                    freshnessHours={health?.data_freshness?.irsa_hours}
+                    freshnessHours={health?.data_freshness?.irsa_data_hours}
                   />
                   <PipelineRow
                     name="FFD Bulletin Ingestion"
                     run={health?.last_ffd_run}
-                    freshnessHours={health?.data_freshness?.ffd_hours}
+                    freshnessHours={health?.data_freshness?.ffd_data_hours}
                   />
                 </>
               )}
@@ -167,14 +167,14 @@ export default function AdminDashboardPage() {
               subtitle="Active alert distribution by severity"
               icon={<Bell className="h-5 w-5" />}
               accent="bg-crit-soft text-crit"
-              action={<Badge tone="slate">{alerts.length} total</Badge>}
+              action={<Badge tone="slate">{summary?.open ?? '—'} open</Badge>}
             />
             <CardBody className="space-y-3">
               {[
-                { label: 'CRITICAL', count: alerts.filter((a) => (a.severity as string) === 'CRITICAL' && a.status !== 'RESOLVED').length, color: 'red' },
-                { label: 'WARNING', count: alerts.filter((a) => (a.severity as string) === 'WARNING' && a.status !== 'RESOLVED').length, color: 'amber' },
-                { label: 'WATCH', count: alerts.filter((a) => (a.severity as string) === 'WATCH' && a.status !== 'RESOLVED').length, color: 'sky' },
-                { label: 'Resolved (today)', count: alerts.filter((a) => a.status === 'RESOLVED').length, color: 'emerald' },
+                { label: 'CRITICAL', count: openBy('CRITICAL'), color: 'red' },
+                { label: 'WARNING', count: openBy('WARNING'), color: 'amber' },
+                { label: 'WATCH', count: openBy('WATCH'), color: 'sky' },
+                { label: 'Resolved (all time)', count: summary ? (summary.by_status.RESOLVED ?? 0) + (summary.by_status.AUTO_RESOLVED ?? 0) : '—', color: 'emerald' },
               ].map((row) => (
                 <div key={row.label} className="flex items-center justify-between rounded-xl border border-line bg-canvas p-3">
                   <div className="flex items-center gap-2">

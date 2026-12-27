@@ -51,6 +51,8 @@ class GetWaterOverviewUseCase:
 
         metrics = WaterOverviewService.compute(indicators, week_start_date=latest_week)
         active_alerts = self._alerts.count_by_status("New")
+        rain = [float(r.rainfall_mm_30day) for r in rows if r.rainfall_mm_30day is not None]
+        et = [float(r.et_mm_8day) for r in rows if r.et_mm_8day is not None]
 
         return WaterOverviewResponse(
             week_start_date=metrics.week_start_date,
@@ -63,4 +65,12 @@ class GetWaterOverviewUseCase:
                 (r.updated_at for r in rows if getattr(r, "updated_at", None)),
                 default=None,
             ),
+            is_provisional=any(r.quality_status != "VALID" for r in rows),
+            avg_rainfall_mm_30day=round(sum(rain) / len(rain), 1) if rain else None,
+            rainfall_regions=len(rain),
+            rainfall_below_normal_regions=sum(
+                1 for r in rows if r.rainfall_anomaly is not None and r.rainfall_anomaly < 0
+            ),
+            avg_et_mm_8day=round(sum(et) / len(et), 1) if et else None,
+            et_regions=len(et),
         )

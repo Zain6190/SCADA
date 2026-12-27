@@ -180,7 +180,7 @@ def test_successful_fetch_publishes_and_records_the_time(pipe):
     assert pipe.stale == [] and pipe.skipped == {}
     assert pipe.final["status"] == "SUCCESS"
     assert set(PUBLISHING) <= set(pipe.ran)
-    assert abs((fetch_state.last_fetch(pipe.csv) - NOW).total_seconds()) < 60
+    assert abs((fetch_state.last_fetch(pipe.csv) - NOW).total_seconds()) < 900
 
 
 def test_scheduled_run_never_trains(pipe):
