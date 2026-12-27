@@ -315,5 +315,15 @@ def test_only_a_network_loss_repeats_a_stage(monkeypatch, tmp_path, message, tri
     monkeypatch.setattr(rp.subprocess, "run", fake)
     monkeypatch.setattr(rp, "wait_for_db", lambda *a: True)
     monkeypatch.setattr(rp, "record_stage", lambda *a: None)
+    paused = []
+    monkeypatch.setattr(rp.time, "sleep", paused.append)
     got = rp.run_stage(1, "RUN-T", "sync_indicators")
     assert (len(ran), got["status"]) == (tries, status)
+    assert paused == [rp.RETRY_PAUSE] * (tries - 1)
+
+
+def test_an_open_connection_does_not_prove_the_network_is_back(monkeypatch):
+    """27 Dec: the pool still answered while every new stage failed on DNS."""
+    monkeypatch.setattr(rp, "_engine", SimpleNamespace(connect=lambda: pytest.fail("used the pool")))
+    monkeypatch.setattr(rp, "DB_URL", "postgresql+psycopg2://x:x@127.0.0.1:1/x")
+    assert rp.wait_for_db(limit=0) is False
