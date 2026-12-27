@@ -23,9 +23,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 RAW_DIR = Path(__file__).resolve().parent.parent / "Data" / "raw"
 CSV_PATH = RAW_DIR / "surface_water.csv"
 

@@ -27,9 +27,7 @@ import pandas as pd
 
 FEATURES_CSV = Path(__file__).resolve().parent.parent / "Data" / "raw" / "region_features.csv"
 OUT_CSV = Path(__file__).resolve().parent.parent / "Data" / "features" / "dataset.csv"
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 
 FEATURE_COLS = ["rainfall_mm", "et_mm", "water_extent", "ndvi"]
 TARGET_COL = "wai_score"
