@@ -4,9 +4,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { waterApi } from './api'
-import { REFRESH_INTERVAL } from '@/lib/config'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
+import { API_BASE_URL as API_BASE, REFRESH_INTERVAL } from '@/lib/config'
 
 export interface SegmentData {
   from_id: number
@@ -619,14 +617,6 @@ export function useFloodMapState() {
     [territories, selectedDistrict],
   )
 
-  const newestObservedAt = useMemo(() => {
-    let newest: string | null = null
-    for (const asset of assets) {
-      if (asset.observedAt && (!newest || asset.observedAt > newest)) newest = asset.observedAt
-    }
-    return newest
-  }, [assets])
-
   const loading = overview.isLoading || territory.isLoading
   const error = overview.error
     ? (overview.error as Error).message
@@ -646,7 +636,7 @@ export function useFloodMapState() {
     // Controls
     timeSlider, setTimeSlider,
     // Derived
-    displaySegments, totals, visibleSegments, arrivalNow, newestObservedAt, impactSummary,
+    displaySegments, totals, visibleSegments, arrivalNow, impactSummary,
     // Actions
     setSelectedAsset, setSelectedDistrict, setMobileSidebarOpen,
     // Scenario

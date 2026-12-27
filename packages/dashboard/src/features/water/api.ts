@@ -3,6 +3,8 @@
 import axios from 'axios'
 import { API_BASE_URL } from '@/lib/config'
 import type {
+  AlertSummary,
+  Freshness,
   WaterOverview,
   WaterIndicator,
   WaterPrediction,
@@ -118,6 +120,16 @@ export interface ModelVersionRow {
 }
 
 export const waterApi = {
+  getFreshness: async (): Promise<Freshness> => {
+    const { data } = await waterClient.get('/freshness')
+    return data
+  },
+
+  getAlertSummary: async (): Promise<AlertSummary> => {
+    const { data } = await waterClient.get('/operational/alerts/summary')
+    return data
+  },
+
   getOverview: async (): Promise<WaterOverview> => {
     const { data } = await waterClient.get('/overview')
     return data
@@ -242,7 +254,7 @@ export const waterApi = {
     return data
   },
 
-  getOperationalAlerts: async (params: { status?: string; severity?: string; asset_id?: number; limit?: number } = {}): Promise<OperationalAlert[]> => {
+  getOperationalAlerts: async (params: { open_only?: boolean; status?: string; severity?: string; asset_id?: number; limit?: number } = {}): Promise<OperationalAlert[]> => {
     const { data } = await waterClient.get('/operational/alerts', { params })
     return data
   },

@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { DataFreshness } from '@/components/ui/data-freshness'
+import type { SourceKey } from '@/features/water/types'
 
 export function PageHeader({
   title,
@@ -9,6 +10,8 @@ export function PageHeader({
   badge,
   icon,
   action,
+  sources,
+  simulation,
   updatedAt,
   accent = 'bg-brand-soft text-brand',
   className,
@@ -18,6 +21,11 @@ export function PageHeader({
   badge?: ReactNode
   icon?: ReactNode
   action?: ReactNode
+  /** Real sources behind this page; each shows its own age. */
+  sources?: SourceKey[]
+  /** The page shows invented or simulated numbers. */
+  simulation?: boolean
+  /** For records such as reports or the audit log, not for measured data. */
   updatedAt?: string | Date | null
   accent?: string
   className?: string
@@ -43,9 +51,7 @@ export function PageHeader({
             {badge}
           </div>
           {description && <p className="mt-1 max-w-[80ch] text-sm text-ink-muted">{description}</p>}
-          <div className="mt-2">
-            <DataFreshness updatedAt={updatedAt} />
-          </div>
+          <DataFreshness className="mt-2" sources={sources} simulation={simulation} updatedAt={updatedAt} />
         </div>
       </div>
       {action && <div className="shrink-0">{action}</div>}

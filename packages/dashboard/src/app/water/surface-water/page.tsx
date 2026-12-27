@@ -35,10 +35,10 @@ export default function SurfaceWaterPage() {
       <div className="space-y-6">
         <PageHeader
           title="Surface Water & Drought"
+          sources={['surface_water', 'wai']}
           description="Weekly satellite surface-water extent for Pakistan, paired with the latest WAI drought context. The national extent uses province rows only."
           badge={<Badge tone="brand">WAI context</Badge>}
           icon={<Waves className="h-6 w-6" />}
-          updatedAt={data?.latest_week}
           action={<Badge tone="neutral">Sentinel-2 · weekly</Badge>}
         />
 

@@ -79,6 +79,7 @@ export default function PipelinesPage() {
       <div className="space-y-6">
         <PageHeader
           title="Pipeline Status"
+          sources={['irsa', 'ffd', 'wai', 'surface_water']}
           description="Monitor IRSA and FFD data ingestion pipelines, scheduler health, and data freshness."
           icon={<Server className="h-6 w-6" />}
           accent={AMBER}
@@ -136,8 +137,8 @@ export default function PipelinesPage() {
                   <div>
                     <p className="text-xs text-ink-subtle">IRSA Freshness</p>
                     <p className="text-lg font-semibold text-ink">
-                      {health?.data_freshness?.irsa_hours != null
-                        ? `${health.data_freshness.irsa_hours.toFixed(1)}h ago`
+                      {health?.data_freshness?.irsa_data_hours != null
+                        ? `${health.data_freshness.irsa_data_hours.toFixed(1)}h ago`
                         : 'No data'}
                     </p>
                   </div>
@@ -176,16 +177,16 @@ export default function PipelinesPage() {
                         <p className="text-sm font-semibold text-ink">{health.last_irsa_run.records_stored ?? '—'}</p>
                       </div>
                     </div>
-                    {health.data_freshness.irsa_hours != null && (
+                    {health.data_freshness.irsa_data_hours != null && (
                       <div>
                         <div className="mb-1 flex items-center justify-between text-xs">
                           <span className="text-ink-subtle">Freshness</span>
-                          <span className="text-ink-muted">{health.data_freshness.irsa_hours.toFixed(1)}h since last update</span>
+                          <span className="text-ink-muted">{health.data_freshness.irsa_data_hours.toFixed(1)}h since the newest reading</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-surface-alt">
                           <div
                             className="h-full rounded-full bg-brand transition-all"
-                            style={{ width: `${Math.min(100, Math.max(5, 100 - health.data_freshness.irsa_hours * 4))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(5, 100 - health.data_freshness.irsa_data_hours * 4))}%` }}
                           />
                         </div>
                       </div>
@@ -228,16 +229,16 @@ export default function PipelinesPage() {
                         <p className="text-sm font-semibold text-ink">{health.last_ffd_run.records_stored ?? '—'}</p>
                       </div>
                     </div>
-                    {health.data_freshness.ffd_hours != null && (
+                    {health.data_freshness.ffd_data_hours != null && (
                       <div>
                         <div className="mb-1 flex items-center justify-between text-xs">
                           <span className="text-ink-subtle">Freshness</span>
-                          <span className="text-ink-muted">{health.data_freshness.ffd_hours.toFixed(1)}h since last update</span>
+                          <span className="text-ink-muted">{health.data_freshness.ffd_data_hours.toFixed(1)}h since the newest reading</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-surface-alt">
                           <div
                             className="h-full rounded-full bg-warn transition-all"
-                            style={{ width: `${Math.min(100, Math.max(5, 100 - health.data_freshness.ffd_hours * 4))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(5, 100 - health.data_freshness.ffd_data_hours * 4))}%` }}
                           />
                         </div>
                       </div>

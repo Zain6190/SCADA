@@ -184,10 +184,11 @@ function SoftOtContent() {
       <div className="space-y-6">
         <PageHeader
           title="Soft PLC / RTU Runtime"
+          simulation
           description="Software PLC/RTU twin. Track mode replays the official IRSA and FFD day. A setpoint switches that asset to scenario and never commands a real dam."
           icon={<Radio className="h-6 w-6" />}
           accent={AMBER}
-          badge={<Badge tone="amber">SIMULATION — no hardware</Badge>}
+          badge={<Badge tone="amber">No hardware</Badge>}
           action={
             canCommand ? (
               <div className="flex items-center gap-2">

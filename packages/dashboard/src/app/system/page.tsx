@@ -11,28 +11,27 @@ import { Badge } from '@/components/ui/badge'
 import { KpiCard } from '@/components/ui/kpi'
 import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { ProgressBar } from '@/components/ui/progress'
-import { useWaterOverview, useOperationalAlerts } from '@/features/water/hooks'
+import { useWaterOverview, useAlertSummary } from '@/features/water/hooks'
 import { fmtNumber } from '@/lib/format'
 
 const AMBER = 'bg-warn-soft text-warn'
 
-function statusCount(alerts: { status: string }[], status: string): number {
-  return alerts.filter((a) => a.status === status).length
-}
 
 export default function SystemHealthPage() {
   const overview = useWaterOverview()
-  const alertsQuery = useOperationalAlerts()
+  const alertsQuery = useAlertSummary()
 
   const serviceOnline = Boolean(overview.data)
-  const alerts = alertsQuery.data ?? []
+  const byStatus = alertsQuery.data?.by_status ?? {}
+  const alertTotal = Object.values(byStatus).reduce((sum, n) => sum + n, 0)
+  const statusCount = (status: string) => byStatus[status] ?? 0
 
   return (
     <AppShell>
       <div className="space-y-6">
         <PageHeader
           title="System Health"
-          description="Live status of the AquaVision backend, databases, and processing pipeline."
+          description="Status of the AquaVision backend, databases, and processing pipeline."
           icon={<Cpu className="h-6 w-6" />}
           accent={AMBER}
           badge={
@@ -40,7 +39,6 @@ export default function SystemHealthPage() {
               {serviceOnline ? 'Service online' : 'Unreachable'}
             </Badge>
           }
-          updatedAt={overview.data?.week_start_date}
         />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -59,9 +57,9 @@ export default function SystemHealthPage() {
             accent={AMBER}
           />
           <KpiCard
-            label="Active Alerts"
-            value={overview.data?.active_alerts ?? alerts.filter((a) => a.status !== 'RESOLVED').length}
-            detail={`${statusCount(alerts, 'NEW')} new · ${statusCount(alerts, 'ACKNOWLEDGED')} acked`}
+            label="Open Alerts"
+            value={alertsQuery.data?.open ?? '—'}
+            detail={`${statusCount('NEW')} new · ${statusCount('ESCALATED')} escalated`}
             icon={Bell}
             accent={AMBER}
           />
@@ -92,8 +90,8 @@ export default function SystemHealthPage() {
                 name="PostGIS Database"
                 detail="Spatial + time-series data store"
                 badge={
-                  <Badge tone={alerts.length ? 'emerald' : 'red'}>
-                    {alerts.length ? 'Online' : 'Offline'}
+                  <Badge tone={alertTotal ? 'emerald' : 'red'}>
+                    {alertTotal ? 'Online' : 'Offline'}
                   </Badge>
                 }
               />
@@ -111,7 +109,7 @@ export default function SystemHealthPage() {
               subtitle="Distribution across the alert lifecycle"
               icon={<BellRing className="h-5 w-5" />}
               accent={AMBER}
-              action={<Badge tone="slate">{fmtNumber(alerts.length, 0)} total</Badge>}
+              action={<Badge tone="slate">{fmtNumber(alertTotal, 0)} total</Badge>}
             />
             <CardBody className="p-0">
               {alertsQuery.isPending ? (
@@ -120,7 +118,7 @@ export default function SystemHealthPage() {
                 <div className="p-8">
                   <ErrorState title="Alert queue unavailable" onRetry={() => alertsQuery.refetch()} />
                 </div>
-              ) : alerts.length === 0 ? (
+              ) : alertTotal === 0 ? (
                 <div className="p-8">
                   <EmptyState title="No alerts tracked" message="The anomaly pipeline has not emitted events." />
                 </div>
@@ -128,10 +126,11 @@ export default function SystemHealthPage() {
                 <div className="space-y-5 p-5">
                   {(
                     [
-                      ['NEW', statusCount(alerts, 'NEW'), 'amber'],
-                      ['ACKNOWLEDGED', statusCount(alerts, 'ACKNOWLEDGED'), 'sky'],
-                      ['INVESTIGATING', statusCount(alerts, 'INVESTIGATING'), 'violet'],
-                      ['RESOLVED', statusCount(alerts, 'RESOLVED'), 'emerald'],
+                      ['NEW', statusCount('NEW'), 'amber'],
+                      ['ACKNOWLEDGED', statusCount('ACKNOWLEDGED'), 'sky'],
+                      ['INVESTIGATING', statusCount('INVESTIGATING'), 'violet'],
+                      ['ESCALATED', statusCount('ESCALATED'), 'red'],
+                      ['RESOLVED', statusCount('RESOLVED') + statusCount('AUTO_RESOLVED'), 'emerald'],
                     ] as const
                   ).map(([label, count, color]) => (
                     <div key={label}>
@@ -139,7 +138,7 @@ export default function SystemHealthPage() {
                         <span className="text-ink-muted">{label}</span>
                         <span className="font-mono text-ink-muted">{count}</span>
                       </div>
-                      <ProgressBar value={count} max={alerts.length} color={color} />
+                      <ProgressBar value={count} max={alertTotal} color={color} />
                     </div>
                   ))}
                 </div>

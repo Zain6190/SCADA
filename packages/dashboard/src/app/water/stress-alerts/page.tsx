@@ -84,6 +84,7 @@ function StressAlertsView() {
       <div className="space-y-6">
         <PageHeader
           title="Water Stress Alerts"
+          sources={['wai']}
           description="Region-level WAI alerts from the prediction pipeline"
           icon={<AlertTriangle className="h-6 w-6" />}
           accent="bg-warn-soft text-warn"

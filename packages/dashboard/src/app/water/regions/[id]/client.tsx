@@ -134,6 +134,7 @@ export function RegionDetailClient() {
       <div className="space-y-6">
         <PageHeader
           title={name}
+          sources={['wai']}
           description={
             <>
               {region ? `${titleCase(region.type)}${region.code ? ` · ${region.code}` : ''} · ` : ''}
@@ -142,7 +143,6 @@ export function RegionDetailClient() {
             </>
           }
           icon={<MapPin className="h-6 w-6" />}
-          updatedAt={latest?.sourceObservedAt ?? latest?.weekStart ?? null}
           badge={
             <span className="flex flex-wrap items-center gap-2">
               {shortHistory && <Badge tone="slate">Since {fmtMonth(sorted[0].weekStart)}</Badge>}

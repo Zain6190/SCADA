@@ -15,6 +15,8 @@ import { REFRESH_INTERVAL } from '@/lib/config'
 export const waterKeys = {
   all: ['water'] as const,
   overview: () => [...waterKeys.all, 'overview'] as const,
+  freshness: () => [...waterKeys.all, 'freshness'] as const,
+  alertSummary: () => [...waterKeys.all, 'operational-alerts', 'summary'] as const,
   surfaceWater: () => [...waterKeys.all, 'surface-water'] as const,
   indicators: (params: IndicatorParams) => [...waterKeys.all, 'indicators', params] as const,
   predictions: () => [...waterKeys.all, 'predictions'] as const,
@@ -39,6 +41,22 @@ export function useWaterOverview() {
   return useQuery({
     queryKey: waterKeys.all,
     queryFn: waterApi.getOverview,
+    refetchInterval: REFRESH_INTERVAL,
+  })
+}
+
+export function useFreshness() {
+  return useQuery({
+    queryKey: waterKeys.freshness(),
+    queryFn: waterApi.getFreshness,
+    refetchInterval: REFRESH_INTERVAL,
+  })
+}
+
+export function useAlertSummary() {
+  return useQuery({
+    queryKey: waterKeys.alertSummary(),
+    queryFn: waterApi.getAlertSummary,
     refetchInterval: REFRESH_INTERVAL,
   })
 }
@@ -77,7 +95,7 @@ export function useWaterPredictions() {
 
 // ─── Operational Alerts ─────────────────────────────────────────────────────
 
-export function useOperationalAlerts(params: { status?: string; severity?: string; asset_id?: number; limit?: number } = {}) {
+export function useOperationalAlerts(params: { open_only?: boolean; status?: string; severity?: string; asset_id?: number; limit?: number } = {}) {
   return useQuery({
     queryKey: waterKeys.operationalAlerts(params),
     queryFn: () => waterApi.getOperationalAlerts(params),
@@ -86,7 +104,7 @@ export function useOperationalAlerts(params: { status?: string; severity?: strin
 }
 
 // Alias: legacy pages that still call useWaterAlerts
-export function useWaterAlerts(params: { status?: string; severity?: string; limit?: number } = {}) {
+export function useWaterAlerts(params: { open_only?: boolean; status?: string; severity?: string; limit?: number } = {}) {
   return useQuery({
     queryKey: waterKeys.alerts(params),
     queryFn: () => waterApi.getOperationalAlerts(params),

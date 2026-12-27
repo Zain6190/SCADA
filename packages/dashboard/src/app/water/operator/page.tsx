@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ShieldCheck,
 } from 'lucide-react'
+import { isOpenAlert } from '@/lib/alerts'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
@@ -25,6 +26,7 @@ import {
   useAssetReadings,
   useAssetNotes,
   useAddAssetNote,
+  useAlertSummary,
   useOperationalAlerts,
   useAckOperationalAlert,
   useResolveOperationalAlert,
@@ -67,7 +69,7 @@ function dataTone(status?: string | null): BadgeTone {
 export default function WaterOperatorPage() {
   const { user, hasPermission } = useAuth()
   const assetsQuery = useWaterAssets()
-  const alertsQuery = useOperationalAlerts()
+  const alertsQuery = useOperationalAlerts({ open_only: true })
   const ack = useAckOperationalAlert()
   const resolve = useResolveOperationalAlert()
 
@@ -82,7 +84,9 @@ export default function WaterOperatorPage() {
   const notesQuery = useAssetNotes(activeId)
   const addNote = useAddAssetNote()
 
-  const alerts = (alertsQuery.data ?? []).filter((a) => a.status !== 'RESOLVED')
+  const alerts = (alertsQuery.data ?? []).filter(isOpenAlert)
+  const summary = useAlertSummary().data
+  const newCount = summary?.by_status.NEW ?? 0
   const canOperate = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const canNote = hasPermission(PERMISSIONS.AQUAVISION_ADD_NOTE)
 
@@ -102,13 +106,14 @@ export default function WaterOperatorPage() {
       <div className="space-y-6">
         <PageHeader
           title="Water Operations Console"
-          description="Assigned infrastructure, live reservoir flows, scoped alert queue and the operational logbook."
+          sources={['irsa']}
+          description="Assigned infrastructure, official reservoir flows, scoped alert queue and the operational logbook."
           icon={<Waves className="h-6 w-6" />}
           badge={
-            alerts.length ? (
+            !summary ? undefined : summary.open ? (
               <Badge tone="amber">
                 <Bell className="h-3 w-3" />
-                {alerts.filter((a) => a.status === 'NEW').length} new alert(s)
+                {summary.open} open · {newCount} new
               </Badge>
             ) : (
               <Badge tone="emerald">All clear</Badge>
@@ -127,8 +132,8 @@ export default function WaterOperatorPage() {
           />
           <KpiCard
             label="Open Alerts"
-            value={alerts.length}
-            detail={`${alerts.filter((a) => a.status === 'NEW').length} New awaiting ack`}
+            value={summary?.open ?? '—'}
+            detail={`${newCount} new awaiting ack`}
             icon={Bell}
             accent="bg-warn-soft text-warn"
           />

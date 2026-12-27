@@ -1030,6 +1030,7 @@ export default function IndicatorsPage() {
       <div className="space-y-5">
         <PageHeader
           title="Indicators"
+          sources={['wai', 'irsa']}
           description="WAI actual vs predicted, all monitored regions, and observed flows — every source labelled."
           icon={<Activity className="h-6 w-6" />}
           action={

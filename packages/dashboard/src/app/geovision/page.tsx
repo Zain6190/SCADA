@@ -33,7 +33,7 @@ export default function GeoVisionPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-ink">GeoVision AI</h1>
-            <p className="text-sm text-ink-subtle">AI-Powered Remote Sensing Platform</p>
+            <p className="text-sm text-ink-subtle">AI-Powered Remote Sensing Platform · Simulation, not measured data</p>
           </div>
           <button className="flex items-center gap-2 px-4 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand transition-colors shadow-sm">
             <RefreshCw className="w-4 h-4" />

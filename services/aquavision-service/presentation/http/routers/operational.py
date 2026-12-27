@@ -621,11 +621,18 @@ def list_alerts(
     status: Optional[str] = None,
     severity: Optional[str] = None,
     asset_id: Optional[int] = None,
+    open_only: bool = False,
     limit: int = Query(50, ge=1, le=200),
     session: Session = Depends(get_session),
 ):
-    """List operational alerts with filters."""
+    """List operational alerts with filters.
+
+    The newest 50 rows are mostly closed ones, so a page that shows open alerts
+    must ask for `open_only`; filtering the page itself loses older open alerts.
+    """
     query = select(WaterOperationalAlert)
+    if open_only:
+        query = query.where(WaterOperationalAlert.status.in_(alert_workflow.OPEN_STATUSES))
     if status:
         query = query.where(WaterOperationalAlert.status == status)
     if severity:
@@ -650,6 +657,34 @@ def list_alerts(
         result.append(_build_alert_response(alert, assets_map.get(alert.asset_id)))
 
     return result
+
+
+class AlertSummaryResponse(BaseModel):
+    open: int
+    by_status: dict[str, int]
+    open_by_severity: dict[str, int]
+
+
+@router.get("/operational/alerts/summary", response_model=AlertSummaryResponse)
+def alert_summary(session: Session = Depends(get_session)):
+    """Counts over every alert. The list endpoint is limited, so its rows must
+    not be counted, and AUTO_RESOLVED or invalid alerts are not open."""
+    by_status: dict[str, int] = {}
+    open_by_severity: dict[str, int] = {}
+    for status, severity, count in session.execute(
+        select(
+            WaterOperationalAlert.status, WaterOperationalAlert.severity, func.count(),
+        ).group_by(WaterOperationalAlert.status, WaterOperationalAlert.severity)
+    ):
+        severity = severity.upper()  # stored as both 'Watch' and 'WATCH'
+        by_status[status] = by_status.get(status, 0) + count
+        if status in alert_workflow.OPEN_STATUSES:
+            open_by_severity[severity] = open_by_severity.get(severity, 0) + count
+    return AlertSummaryResponse(
+        open=sum(open_by_severity.values()),
+        by_status=by_status,
+        open_by_severity=open_by_severity,
+    )
 
 
 @router.post("/operational/alerts/{alert_id}/investigate", response_model=AlertResponse)
@@ -1075,9 +1110,13 @@ class FFDIngestResponse(BaseModel):
 def list_ffd_observations(
     asset_id: Optional[int] = None,
     target_date: Optional[str] = None,
+    history: bool = False,
     session: Session = Depends(get_session),
 ):
-    """List FFD/PMD flood bulletin observations."""
+    """Stations of the newest FFD/PMD bulletin.
+
+    `target_date` picks one bulletin, `history=true` returns them all.
+    """
     query = select(WaterFFDObservation)
     
     if asset_id:
@@ -1090,6 +1129,11 @@ def list_ffd_observations(
             query = query.where(WaterFFDObservation.observed_at == d)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    elif not history:
+        latest = select(func.max(WaterFFDObservation.observed_at))
+        if asset_id:
+            latest = latest.where(WaterFFDObservation.asset_id == asset_id)
+        query = query.where(WaterFFDObservation.observed_at == latest.scalar_subquery())
     
     obs = session.execute(
         query.order_by(desc(WaterFFDObservation.observed_at), WaterFFDObservation.station_name)

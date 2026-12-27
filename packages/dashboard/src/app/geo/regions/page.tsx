@@ -59,8 +59,8 @@ export default function RegionalIndexPage() {
       <div className="space-y-6">
         <PageHeader
           title="Regional Remote-Sensing Index"
+          simulation
           description="Quarterly NDVI aggregation per agricultural region, with current sensor status."
-          badge={<Badge tone="slate">Simulation data</Badge>}
           icon={<TrendingUp className="h-6 w-6" />}
           accent={VIOLET}
         />

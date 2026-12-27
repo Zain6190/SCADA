@@ -48,7 +48,8 @@ export default function OperatorAssetsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Water Assets"
-          description="Real-time IRSA monitoring data"
+          sources={['irsa']}
+          description="Official daily IRSA readings"
           icon={<Warehouse className="h-6 w-6" />}
           action={
             <Link

@@ -63,8 +63,8 @@ export default function NdviAnalysisPage() {
       <div className="space-y-6">
         <PageHeader
           title="NDVI Analysis"
+          simulation
           description="Normalized Difference Vegetation Index — greenness and vegetation density from satellite imagery."
-          badge={<Badge tone="slate">Simulation data</Badge>}
           icon={<Leaf className="h-6 w-6" />}
           accent={VIOLET}
         />

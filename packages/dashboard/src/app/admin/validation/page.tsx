@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/state";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8100";
+import { API_BASE_URL as API_BASE } from "@/lib/config";
 
 interface ValidationSummary {
   total_reports: number;

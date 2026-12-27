@@ -10,6 +10,7 @@ import { AccessDenied } from '@/components/shell/access-denied'
 import { moduleForPath } from '@/lib/navigation'
 import { modulesForUser } from '@/lib/rbac'
 import { useAuth } from '@/context/AuthContext'
+import { APP_ENV, APP_VERSION } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import sidebarStyles from './sidebar.module.css'
 
@@ -56,6 +57,9 @@ export function AppShell({ children, className, navigationClassName }: {
           <footer className="border-t border-line px-6 py-4">
             <p className="text-center text-[11px] text-ink-subtle">
               IBCP-SCADA · Indus Basin Cyber-Physical System · AquaVision AI (XGBoost · GEE MODIS/CHIRPS) · Simulation & telemetry
+            </p>
+            <p className="mt-1 text-center font-mono text-[11px] text-ink-subtle">
+              {APP_VERSION} · {APP_ENV}
             </p>
           </footer>
         </div>

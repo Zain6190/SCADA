@@ -20,6 +20,28 @@ class WaterOverviewResponse(BaseModel):
     # When the latest period's indicators were last written by the pipeline
     # (week_start_date is the period start, not the refresh time).
     last_updated_at: Optional[datetime] = None
+    # National aggregates over the monitored regions. `*_regions` says how many
+    # of them reported, so a partial month cannot pass for a complete one.
+    is_provisional: bool = False
+    avg_rainfall_mm_30day: Optional[float] = None
+    rainfall_regions: int = 0
+    rainfall_below_normal_regions: int = 0
+    avg_et_mm_8day: Optional[float] = None
+    et_regions: int = 0
+
+
+class SourceFreshness(BaseModel):
+    key: str
+    label: str
+    status: str  # LIVE | DELAYED | STALE | UNKNOWN
+    period: str  # what the newest data covers, in words
+    observed_on: Optional[date] = None
+    last_fetch_at: Optional[datetime] = None
+
+
+class FreshnessResponse(BaseModel):
+    checked_at: datetime
+    sources: List[SourceFreshness]
 
 
 class WaterIndicatorResponse(BaseModel):

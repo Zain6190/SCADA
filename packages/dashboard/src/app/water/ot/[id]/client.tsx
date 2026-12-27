@@ -13,9 +13,7 @@ import { waterApi } from '@/features/water/api'
 import { useAuth } from '@/context/AuthContext'
 import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber, fmtDateTime } from '@/lib/format'
-import { REFRESH_INTERVAL } from '@/lib/config'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8100'
+import { API_BASE_URL as API_BASE, REFRESH_INTERVAL } from '@/lib/config'
 
 const FAULTS = [
   { id: 'comms_down', label: 'Comms down' },
@@ -148,6 +146,7 @@ export function OtDeviceClient() {
       <div className="space-y-6">
         <PageHeader
           title={device?.device_code || 'OT device'}
+          simulation
           description={device ? `${device.kind} on ${device.asset_name}` : 'Software field device'}
           icon={<Radio className="h-6 w-6" />}
           badge={
@@ -360,7 +359,7 @@ export function OtDeviceClient() {
               </Card>
 
               <Card>
-                <CardHeader title="Live tags" subtitle="AO/DO stay in the simulator; AI/DI are published" />
+                <CardHeader title="Simulated tags" subtitle="AO/DO stay in the simulator; AI/DI are published" />
                 <CardBody className="p-0">
                   <table className="w-full text-sm">
                     <thead>

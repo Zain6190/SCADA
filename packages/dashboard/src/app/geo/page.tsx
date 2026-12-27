@@ -70,18 +70,16 @@ export default function GeoOverviewPage() {
     scenes.reduce((s, d) => s + d.ndwi, 0) / scenes.length
   const meanMoisture =
     scenes.reduce((s, d) => s + d.soilMoisture, 0) / scenes.length
-  const latestDate = scenes[0].acquisitionDate
 
   return (
     <AppShell>
       <div className="space-y-6">
         <PageHeader
           title="GeoVision Overview"
+          simulation
           description="Remote-sensing indices (NDVI/NDWI) for agricultural monitoring. (Simulation data — API-ready structure.)"
-          badge={<Badge tone="slate">Simulation data</Badge>}
           icon={<Satellite className="h-6 w-6" />}
           accent={VIOLET}
-          updatedAt={latestDate}
           action={
             <Link href="/geo/ndvi">
               <Badge tone="violet">NDVI Analysis →</Badge>
