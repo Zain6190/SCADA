@@ -62,6 +62,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
 
 from gee.credentials import credential_problem
 from gee.fetch_state import last_fetch, record_fetch
@@ -93,6 +94,7 @@ SURFACE_STAGES = {"sync_surface_water", "propagate_surface_water"}
 DB_WAIT = float(os.getenv("PIPELINE_DB_WAIT", "300"))  # seconds to wait out a network drop
 DB_WAIT_STEP = 10.0
 STAGE_TRIES = 3  # only for stages that lost the network
+RETRY_PAUSE = float(os.getenv("PIPELINE_RETRY_PAUSE", "30"))  # seconds, times the attempt number
 # What a stage prints when it lost the network, as opposed to a real error.
 NETWORK_ERRORS = ("could not translate host name", "could not connect to server",
                   "connection to server", "SSL SYSCALL error", "SSL connection has been closed",
@@ -116,11 +118,16 @@ def engine():
 
 
 def wait_for_db(limit: float = DB_WAIT) -> bool:
-    """Wait until the database answers again, up to `limit` seconds."""
+    """Wait until the database accepts a new connection, up to `limit` seconds.
+
+    Every stage is a new process that looks the host up again. A pooled
+    connection can stay alive while that lookup fails, so it proves nothing.
+    """
     deadline = time.monotonic() + limit
+    fresh = create_engine(DB_URL, poolclass=NullPool)
     while True:
         try:
-            with engine().connect() as conn:
+            with fresh.connect() as conn:
                 conn.execute(text("SELECT 1"))
             return True
         except OperationalError as exc:
@@ -354,7 +361,10 @@ def run_stage(run_pk: int, run_id: str, stage: str, module: str | None = None,
         output = log.read_text(encoding="utf-8", errors="replace")
         # stages are idempotent, so one that only lost the network can run again
         lost_network = code > 0 and any(e in output for e in NETWORK_ERRORS)
-        if not lost_network or attempt == STAGE_TRIES or not wait_for_db():
+        if not lost_network or attempt == STAGE_TRIES:
+            break
+        time.sleep(RETRY_PAUSE * attempt)  # let a flapping connection settle
+        if not wait_for_db():
             break
         print(f"[pipeline:{run_id}] {stage} lost the network; trying again")
     finished = datetime.now(timezone.utc)
