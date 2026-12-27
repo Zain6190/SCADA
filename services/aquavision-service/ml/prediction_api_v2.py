@@ -467,14 +467,13 @@ def get_forecast_chart_data(
     )
     _require_data(result)
 
-    target = model._ml_target_fields.get(asset_id)
-    target_col = {"discharge": "discharge_cusecs",
-                  "outflow": "outflow_cusecs",
-                  "inflow": "inflow_cusecs"}.get(target)
-    if target_col:
-        flow_expr = target_col
+    from infrastructure.thresholds.engine import official_observation_sql
+
+    # Same flow as the forecast and its score: IRSA reports barrage flow as inflow.
+    if model._ml_target_fields.get(asset_id) == "outflow":
+        flow_expr = "outflow_cusecs"
     else:
-        flow_expr = "COALESCE(discharge_cusecs, outflow_cusecs, inflow_cusecs)"
+        flow_expr = "COALESCE(NULLIF(discharge_cusecs, 0), NULLIF(inflow_cusecs, 0), outflow_cusecs)"
 
     from datetime import timedelta
 
@@ -487,6 +486,7 @@ def get_forecast_chart_data(
                        {flow_expr} AS flow
                 FROM aquavision.water_observations
                 WHERE asset_id = :aid AND observed_at >= :cutoff
+                  AND {official_observation_sql()}
             ) s
             WHERE flow IS NOT NULL AND flow > 0
             GROUP BY d
