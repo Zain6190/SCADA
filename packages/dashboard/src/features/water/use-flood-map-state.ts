@@ -78,6 +78,8 @@ export interface AssetReading {
   criticalFt: number | null
   levelFt: number | null
   dischargeCusecs: number | null
+  /** Official outflow (current_outflow), falling back to discharge. */
+  outflowCusecs: number | null
   value: number | null
   unit: 'ft' | 'cusecs' | null
   observedAt: string | null
@@ -208,6 +210,7 @@ function riverFromNotes(notes?: string | null): string | null {
 function mapAssetReading(raw: any): AssetReading {
   const levelFt = raw.current_level_ft ?? null
   const dischargeCusecs = raw.current_discharge ?? null
+  const outflowCusecs = raw.current_outflow ?? dischargeCusecs
   const value = levelFt ?? dischargeCusecs
   const unit: AssetReading['unit'] = levelFt != null ? 'ft' : dischargeCusecs != null ? 'cusecs' : null
   return {
@@ -222,6 +225,7 @@ function mapAssetReading(raw: any): AssetReading {
     criticalFt: raw.critical_level_ft ?? null,
     levelFt,
     dischargeCusecs,
+    outflowCusecs,
     value,
     unit,
     observedAt: raw.last_observed_at ?? null,

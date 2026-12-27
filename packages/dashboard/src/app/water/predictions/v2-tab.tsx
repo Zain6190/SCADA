@@ -105,7 +105,7 @@ export default function V2PredictionsTab() {
           <button
             key={a.id}
             onClick={() => setSelectedAsset(a.id)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
               selectedAsset === a.id
                 ? 'bg-brand-soft text-brand border border-brand/25'
                 : 'bg-surface-alt text-ink-muted border border-line-strong hover:text-ink'
@@ -133,7 +133,7 @@ function NationalOverviewPanel({ data }: { data: V2NationalOverview }) {
       <CardBody className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">National WAI</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">National WAI</div>
             <div className="mt-1 flex items-center gap-2">
               <span className="text-2xl font-bold text-ink">{data.national_wai?.toFixed(1) ?? '—'}</span>
               {data.national_status && (
@@ -142,11 +142,11 @@ function NationalOverviewPanel({ data }: { data: V2NationalOverview }) {
             </div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Assets Monitored</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Assets Monitored</div>
             <div className="mt-1 text-2xl font-bold text-ink">{data.assets_monitored}</div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Critical Alerts</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Critical Alerts</div>
             <div className="mt-1 text-2xl font-bold text-ink">{data.critical_alerts.length}</div>
           </div>
         </div>
@@ -156,7 +156,7 @@ function NationalOverviewPanel({ data }: { data: V2NationalOverview }) {
           {data.provinces.map((p) => (
             <span
               key={p.province}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1 text-[11px]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface-alt px-2.5 py-1 text-xs"
             >
               <MapPin className="h-3 w-3 text-ink-subtle" />
               <span className="text-ink-muted">{p.province}</span>
@@ -393,7 +393,7 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
           </ResponsiveContainer>
         </div>
         {!hasForecast && !hasThreshold && (
-          <p className="mt-1 text-center text-[10px] text-ink-subtle">
+          <p className="mt-1 text-center text-xs text-ink-subtle">
             No forecast points or thresholds available for this asset.
           </p>
         )}
@@ -431,29 +431,29 @@ function LeadTimeCard({
       />
       <CardBody className="space-y-3">
         {forecast.model_status === 'REJECTED' && (
-          <div className="rounded-lg border border-crit/25 bg-crit-soft px-2 py-1 text-[10px] font-semibold text-crit">
+          <div className="rounded-lg border border-crit/25 bg-crit-soft px-2 py-1 text-xs font-semibold text-crit">
             Failed walk-forward validation — treat as indicative only
           </div>
         )}
         {/* Discharge */}
         <div className="rounded-lg border border-line-strong bg-surface-alt p-3">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-brand">
+          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-brand">
             <Waves className="h-3 w-3" />
             Discharge
           </div>
           <div className="mt-1 text-xl font-bold text-ink">
             {discharge.value_m3s?.toFixed(0) ?? '—'} <span className="text-xs font-normal text-ink-muted">m³/s</span>
           </div>
-          <div className="text-[10px] text-ink-subtle">
+          <div className="text-xs text-ink-subtle">
             {discharge.value_cusecs != null ? discharge.value_cusecs.toLocaleString() : '—'} cusecs
           </div>
-          <div className="mt-1 text-[10px] text-ink-subtle">
+          <div className="mt-1 text-xs text-ink-subtle">
             CI: [{discharge.confidence_lower_m3s?.toFixed(0) ?? '—'}, {discharge.confidence_upper_m3s?.toFixed(0) ?? '—'}] m³/s
           </div>
           {made && (
             <div className="mt-1.5">
               <Badge tone={method === 'persistence' ? 'neutral' : 'emerald'}>Method: {made.label}</Badge>
-              <p className="mt-1 text-[11px] text-ink-muted">
+              <p className="mt-1 text-xs text-ink-muted">
                 {made.hint}{evidence ? ` ${GATE_EVIDENCE[evidence] ?? ''}.` : ''}
               </p>
             </div>
@@ -462,7 +462,7 @@ function LeadTimeCard({
             <div className="mt-1.5 flex items-center gap-1.5">
               <Badge tone={ci.tone}>{ci.label}</Badge>
               {coverage != null && discharge.ci_method === 'quantile_q10_q90' && (
-                <span className="text-[10px] text-ink-subtle">
+                <span className="text-xs text-ink-subtle">
                   holdout cov {(coverage * 100).toFixed(0)}%
                 </span>
               )}
@@ -505,7 +505,7 @@ function LeadTimeCard({
 
         {/* Trend */}
         {stress.trend !== 0 && (
-          <div className="flex items-center gap-1.5 text-[10px]">
+          <div className="flex items-center gap-1.5 text-xs">
             <TrendingUp className={`h-3 w-3 ${stress.trend > 0 ? 'text-ok' : 'text-crit'}`} />
             <span className={stress.trend > 0 ? 'text-ok' : 'text-crit'}>
               {stress.trend > 0 ? '+' : ''}{stress.trend}% trend
@@ -521,7 +521,7 @@ function AccuracyCard({ label, accuracy }: { label: string; accuracy: number | n
   if (accuracy == null) {
     return (
       <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-        <div className="text-[10px] font-semibold uppercase text-ink-subtle">{label} Accuracy</div>
+        <div className="text-xs font-semibold uppercase text-ink-subtle">{label} Accuracy</div>
         <div className="mt-1 flex items-center gap-2">
           <span className="text-lg font-bold text-ink-muted">—</span>
           <Badge tone="neutral">Not validated</Badge>
@@ -535,7 +535,7 @@ function AccuracyCard({ label, accuracy }: { label: string; accuracy: number | n
 
   return (
     <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-      <div className="text-[10px] font-semibold uppercase text-ink-subtle">{label} Accuracy</div>
+      <div className="text-xs font-semibold uppercase text-ink-subtle">{label} Accuracy</div>
       <div className="mt-1 flex items-center gap-2">
         <span className="text-lg font-bold text-ink">{pct}%</span>
         <Badge tone={tone}>{accuracy >= 0.7 ? 'Good' : accuracy >= 0.5 ? 'Fair' : 'Low'}</Badge>

@@ -9,7 +9,7 @@ import { moduleForPath, type NavSectionId } from '@/lib/navigation'
 import { ALL_MODULES } from '@/lib/rbac'
 
 const SECTION_LABEL: Record<NavSectionId, string> = {
-  command: 'Command Center',
+  command: 'Modules',
   aqua: 'AquaVision',
   crop: 'Crop Yield',
   geo: 'GeoVision',
@@ -44,7 +44,7 @@ export function AccessDenied({
           href="/portal"
           className="mt-6 inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface-alt px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-alt"
         >
-          <ArrowLeft className="h-4 w-4" /> Back to Command Center
+          <ArrowLeft className="h-4 w-4" /> Back to Modules
         </Link>
       </Card>
     </div>

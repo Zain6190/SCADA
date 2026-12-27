@@ -28,17 +28,6 @@
   animation: flood-pulse 2.4s linear infinite;
 }
 
-/* Asset marker pulse ring for active alerts */
-@keyframes alert-pulse {
-  0% { r: 12; opacity: 0.8; }
-  50% { r: 18; opacity: 0.2; }
-  100% { r: 12; opacity: 0.8; }
-}
-
-.alert-pulse-ring {
-  animation: alert-pulse 2s ease-in-out infinite;
-}
-
 /* Direction arrow marker */
 @keyframes arrow-flow {
   0% { opacity: 0.7; }
@@ -127,50 +116,188 @@ input[type="range"].flood-slider::-moz-range-thumb {
   display: none !important;
 }
 
-/* Compact one-line asset labels: name + flood probability. Details live in the
-   click popup, so labels stay small enough not to collide. */
-.asset-label-tooltip {
-  background: rgb(var(--surface) / 0.94) !important;
-  border: 1px solid rgb(var(--line)) !important;
-  border-radius: 999px !important;
-  padding: 1px 7px !important;
-  color: rgb(var(--ink)) !important;
-  font-size: 12px !important;
-  line-height: 18px !important;
-  white-space: nowrap !important;
-  box-shadow: 0 1px 4px rgb(var(--ink) / 0.12) !important;
+/* River Corridor station nodes: status dot on the river line with a
+   name (+ outflow) label card offset to a fixed side per station
+   (see src/lib/river-geometry.ts). The divIcon anchor is the station
+   coordinate itself; dot and label are absolutely positioned around it. */
+.station-node-icon {
+  background: transparent !important;
+  border: none !important;
 }
 
-.asset-label-tooltip::before {
-  display: none !important;
+.station-node {
+  position: relative;
+  width: 0;
+  height: 0;
 }
 
-.asset-label-selected {
-  border-color: rgb(var(--brand)) !important;
-  box-shadow: 0 0 0 2px rgb(var(--brand) / 0.25) !important;
+.station-node-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 3px solid rgb(var(--surface));
+  box-shadow: 0 1px 5px rgb(var(--ink) / 0.35);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
 }
 
-.asset-label-row {
-  display: inline-flex;
-  align-items: center;
+.station-node--selected .station-node-dot {
+  box-shadow:
+    0 0 0 3px rgb(var(--brand) / 0.55),
+    0 1px 5px rgb(var(--ink) / 0.35);
+}
+
+/* Alert pulse ring around a station at/above its warning level */
+.station-node-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  transform: translate(-50%, -50%);
+  animation: station-ring-pulse 1.8s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes station-ring-pulse {
+  0% { opacity: 0.75; }
+  70% { opacity: 0.1; }
+  100% { opacity: 0.75; }
+}
+
+.station-node-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 3px 9px;
+  border-radius: 9px;
+  background: rgb(var(--surface) / 0.95);
+  border: 1px solid rgb(var(--line));
+  box-shadow: 0 1px 5px rgb(var(--ink) / 0.16);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* --label-dx/--label-dy carry the per-station pixel stagger from
+   src/lib/river-geometry.ts (stationLabelOffset). */
+.station-node--right .station-node-label {
+  left: 15px;
+  top: 0;
+  transform: translate(var(--label-dx, 0px), calc(-50% + var(--label-dy, 0px)));
+}
+
+.station-node--left .station-node-label {
+  right: 15px;
+  top: 0;
+  transform: translate(var(--label-dx, 0px), calc(-50% + var(--label-dy, 0px)));
+  text-align: right;
+}
+
+.station-node--top .station-node-label {
+  left: 0;
+  bottom: 15px;
+  transform: translate(calc(-50% + var(--label-dx, 0px)), var(--label-dy, 0px));
+  text-align: center;
+}
+
+.station-node--bottom .station-node-label {
+  left: 0;
+  top: 15px;
+  transform: translate(calc(-50% + var(--label-dx, 0px)), var(--label-dy, 0px));
+  text-align: center;
+}
+
+/* Overview zoom (below FLOW_LABEL_MIN_ZOOM): stations sit only ~30–90px
+   apart, so the dot and name card shrink to keep all 11 names readable
+   without overlap. Full size returns once zoomed in. */
+.station-node--compact .station-node-dot {
+  width: 16px;
+  height: 16px;
+  border-width: 2.5px;
+}
+
+.station-node--compact .station-node-ring {
+  width: 27px;
+  height: 27px;
+}
+
+.station-node--compact .station-node-label {
+  padding: 2px 7px;
+  border-radius: 7px;
+}
+
+.station-node--compact.station-node--right .station-node-label {
+  left: 12px;
+}
+
+.station-node--compact.station-node--left .station-node-label {
+  right: 12px;
+}
+
+.station-node--compact.station-node--top .station-node-label {
+  bottom: 12px;
+}
+
+.station-node--compact.station-node--bottom .station-node-label {
+  top: 12px;
+}
+
+.station-node--compact .station-node-name {
   gap: 4px;
+  font-size: 12px;
 }
 
-.asset-label-dot {
-  display: inline-block;
+.station-node--compact .station-node-fresh {
   width: 6px;
   height: 6px;
+}
+
+.station-node--compact .station-node-flow {
+  font-size: 11px;
+}
+
+.station-node--selected .station-node-label {
+  border-color: rgb(var(--brand));
+  box-shadow: 0 0 0 2px rgb(var(--brand) / 0.25);
+}
+
+.station-node-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: rgb(var(--ink));
+}
+
+.station-node--left .station-node-name {
+  flex-direction: row-reverse;
+}
+
+.station-node-fresh {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
 }
 
-.asset-label-name {
-  font-weight: 600;
+.station-node-flow {
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgb(var(--ink-muted));
+  font-variant-numeric: tabular-nums;
 }
 
-.asset-label-prob {
+.station-node-prob {
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Leaflet popup styling */

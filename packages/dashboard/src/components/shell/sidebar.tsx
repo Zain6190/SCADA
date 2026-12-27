@@ -14,12 +14,11 @@ import styles from './sidebar.module.css'
 function NavItemLink({ href, label, icon: Icon, active, onNavigate }: {
   href: string; label: string; icon: LucideIcon; active: boolean; onNavigate?: () => void
 }) {
-  const displayLabel = href === '/portal' ? 'All Workspaces' : href === '/water/command-center' ? 'Water Command Center' : label
   return (
     <Link href={href} onClick={onNavigate} aria-current={active ? 'page' : undefined}
       className={cn(styles.navItem, active && styles.active)}>
       <Icon size={18} strokeWidth={1.7} aria-hidden />
-      <span>{displayLabel}</span>
+      <span>{label}</span>
       {active && <ChevronRight className={styles.currentArrow} size={15} aria-hidden />}
     </Link>
   )
@@ -32,10 +31,10 @@ function PortalSwitcher({ pathname, user, onNavigate }: {
   const id = useId()
   const allowed = modulesForUser(user)
   const allPortals: { id: NavSectionId; label: string; href: string }[] = [
-    { id: 'command', label: 'All Workspaces', href: '/portal' },
+    // One home (Water Overview); Crop/GeoVision are out of the nav —
+    // their routes still work by direct URL. Portal is just "Modules".
     { id: 'aqua', label: 'AquaVision · Water', href: '/water' },
-    { id: 'crop', label: 'Crop Yield', href: '/crop' },
-    { id: 'geo', label: 'GeoVision', href: '/geo' },
+    { id: 'command', label: 'Modules', href: '/portal' },
     { id: 'system', label: 'System & Reports', href: '/system' },
     { id: 'admin', label: 'Administration', href: '/admin' },
   ]
@@ -78,8 +77,6 @@ function NavigationGroup({ title, items, currentHref, pathname, defaultOpen, onN
   )
 }
 
-const shortcuts = ['/water', '/water/command-center', '/water/operator/alerts', '/water/operator/tasks']
-
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, loading } = useAuth()
   const pathname = usePathname()
@@ -100,15 +97,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div key={section.id}>
             <p className={styles.sectionLabel}>{section.id === 'aqua' ? 'Daily workspace' : section.title}</p>
             {section.id === 'aqua' ? <>
+              {/* 8 primary items flat; the rest collapsed under More
+                  (auto-opens when the current page lives there). */}
               <div className={styles.shortcuts}>
-                {shortcuts.map(href => section.items.find(item => item.href === href)).filter((item): item is NavItem => !!item).map(item =>
+                {section.items.filter(item => item.group === 'primary').map(item =>
                   <NavItemLink key={item.href} {...item} active={item.href === currentHref} onNavigate={onNavigate} />)}
               </div>
-              <NavigationGroup title="Operations" items={section.items.filter(item => item.group === 'Operational' && !shortcuts.includes(item.href) && item.href !== '/water/stress-alerts')}
-                currentHref={currentHref} pathname={pathname} defaultOpen onNavigate={onNavigate} />
-              <NavigationGroup title="Analysis & Forecasts" items={section.items.filter(item => (item.group === 'Analysis' && !shortcuts.includes(item.href)) || item.href === '/water/stress-alerts')}
-                currentHref={currentHref} pathname={pathname} onNavigate={onNavigate} />
-              <NavigationGroup title="Maps" items={section.items.filter(item => item.group === 'Maps')}
+              <NavigationGroup title="More" items={section.items.filter(item => item.group === 'more')}
                 currentHref={currentHref} pathname={pathname} onNavigate={onNavigate} />
             </> : <div className={styles.shortcuts}>{section.items.map(item =>
               <NavItemLink key={item.href} {...item} active={item.href === currentHref} onNavigate={onNavigate} />)}</div>}

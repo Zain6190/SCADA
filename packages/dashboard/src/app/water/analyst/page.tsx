@@ -15,9 +15,13 @@ import { useQuery } from '@tanstack/react-query'
 import { waterApi } from '@/features/water/api'
 import type {
   AssetWeeklySummary, ModelPerformance, OperationalAsset, V2LeadTimeForecast,
-  V2AccuracyDetail,
+  V2AccuracyDetail, V2AssetPrediction, V2ForecastChart,
 } from '@/features/water/types'
-import { FORECAST_METHOD } from '@/features/water/forecast-method'
+import { FORECAST_METHOD, GATE_EVIDENCE } from '@/features/water/forecast-method'
+import {
+  ResponsiveContainer, ComposedChart, Line, Area, XAxis, YAxis,
+  Tooltip as RTooltip, CartesianGrid, Legend, ReferenceLine,
+} from 'recharts'
 import { fmtNumber } from '@/lib/format'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
@@ -73,14 +77,14 @@ function FeatureBars({ features }: { features: Record<string, number> }) {
   const maxVal = Math.max(...entries.map(([, value]) => Math.abs(value))) || 1
   return (
     <div className="space-y-1">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">Top features</div>
+      <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Top features</div>
       {entries.map(([name, value]) => (
         <div key={name} className="flex items-center gap-2">
-          <span className="w-28 truncate text-[11px] text-ink-subtle" title={name}>{labelize(name)}</span>
+          <span className="w-28 truncate text-xs text-ink-subtle" title={name}>{labelize(name)}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-alt">
             <div className="h-full rounded-full bg-brand" style={{ width: `${(Math.abs(value) / maxVal) * 100}%` }} />
           </div>
-          <span className="w-12 text-right text-[11px] tabular-nums text-ink-muted">{value.toFixed(3)}</span>
+          <span className="w-12 text-right text-xs tabular-nums text-ink-muted">{value.toFixed(3)}</span>
         </div>
       ))}
     </div>
@@ -90,7 +94,7 @@ function FeatureBars({ features }: { features: Record<string, number> }) {
 function MetricLine({ label, value }: { label: string; value: number | null | undefined }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span className="text-[11px] text-ink-subtle">{label}</span>
+      <span className="text-xs text-ink-subtle">{label}</span>
       <span className="text-xs font-medium tabular-nums text-ink">
         {value == null || Number.isNaN(value) ? '—' : value < 1 ? value.toFixed(3) : fmtNumber(value, 2)}
       </span>
@@ -116,7 +120,7 @@ function TrainingMetrics({ models, loading }: { models: ModelPerformance[]; load
 
   return (
     <div className="space-y-3">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">Training metrics</div>
+      <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Training metrics</div>
       {usable.map((model) => {
         const predictor = model.model_type === 'flood_predictor'
         const classifier = model.model_type === 'flood_classifier'
@@ -155,13 +159,13 @@ function TrainingMetrics({ models, loading }: { models: ModelPerformance[]; load
               )}
             </div>
             {(model.train_samples || model.test_samples) && (
-              <p className="text-[11px] text-ink-subtle">
+              <p className="text-xs text-ink-subtle">
                 Train {model.train_samples?.toLocaleString() ?? '—'} · Test {model.test_samples?.toLocaleString() ?? '—'}
                 {model.trained_at ? ` · Trained ${model.trained_at.slice(0, 10)}` : ''}
               </p>
             )}
             {!model.train_samples && !model.test_samples && model.trained_at && (
-              <p className="text-[11px] text-ink-subtle">Trained {model.trained_at.slice(0, 10)}</p>
+              <p className="text-xs text-ink-subtle">Trained {model.trained_at.slice(0, 10)}</p>
             )}
             <FeatureBars features={model.feature_importance ?? {}} />
           </div>
@@ -267,7 +271,7 @@ function HorizonDropdown({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-line bg-surface-alt p-3">
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-brand">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-brand">
                   <Waves className="h-3 w-3" />
                   Discharge
                 </div>
@@ -275,24 +279,24 @@ function HorizonDropdown({
                   {discharge?.value_m3s != null ? fmtNumber(discharge.value_m3s, 0) : '—'}
                   <span className="ml-1 text-xs font-normal text-ink-muted">m³/s</span>
                 </div>
-                <p className="text-[11px] text-ink-subtle">
+                <p className="text-xs text-ink-subtle">
                   {discharge?.value_cusecs != null ? `${fmtNumber(discharge.value_cusecs, 0)} cusecs` : '—'}
                 </p>
-                <p className="mt-1 text-[11px] text-ink-subtle">
+                <p className="mt-1 text-xs text-ink-subtle">
                   CI [{discharge?.confidence_lower_m3s != null ? fmtNumber(discharge.confidence_lower_m3s, 0) : '—'}, {discharge?.confidence_upper_m3s != null ? fmtNumber(discharge.confidence_upper_m3s, 0) : '—'}] m³/s
                 </p>
                 {ci && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <Badge tone={ci.tone}>{ci.label}</Badge>
                     {coverage != null && discharge?.ci_method === 'quantile_q10_q90' && (
-                      <span className="text-[11px] text-ink-subtle">holdout cov {(coverage * 100).toFixed(0)}%</span>
+                      <span className="text-xs text-ink-subtle">holdout cov {(coverage * 100).toFixed(0)}%</span>
                     )}
                   </div>
                 )}
               </div>
 
               <div className="rounded-lg border border-line bg-surface-alt p-3">
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-brand">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-brand">
                   <CloudRain className="h-3 w-3" />
                   Rainfall
                 </div>
@@ -300,7 +304,7 @@ function HorizonDropdown({
                   {rain?.value_mm != null ? fmtNumber(rain.value_mm, 0) : '—'}
                   <span className="ml-1 text-xs font-normal text-ink-muted">mm</span>
                 </div>
-                <p className="text-[11px] text-ink-subtle">
+                <p className="text-xs text-ink-subtle">
                   Probability {rain?.probability != null ? `${(rain.probability * 100).toFixed(0)}%` : '—'}
                 </p>
               </div>
@@ -316,7 +320,7 @@ function HorizonDropdown({
                   <Badge tone={stressTone(stress.category)}>{stress.value}/100 {stress.category}</Badge>
                 </div>
                 {stress.trend !== 0 && (
-                  <div className={`flex items-center gap-1 text-[11px] ${stress.trend > 0 ? 'text-ok' : 'text-crit'}`}>
+                  <div className={`flex items-center gap-1 text-xs ${stress.trend > 0 ? 'text-ok' : 'text-crit'}`}>
                     {stress.trend > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
                     {stress.trend > 0 ? '+' : ''}{stress.trend}% trend
                   </div>
@@ -324,7 +328,7 @@ function HorizonDropdown({
                 {Object.keys(stress.components).length > 0 && (
                   <div className="grid gap-1 sm:grid-cols-3">
                     {Object.entries(stress.components).map(([name, value]) => (
-                      <div key={name} className="flex items-center justify-between rounded-md bg-surface-alt px-2 py-1.5 text-[11px]">
+                      <div key={name} className="flex items-center justify-between rounded-md bg-surface-alt px-2 py-1.5 text-xs">
                         <span className="capitalize text-ink-subtle">{labelize(name)}</span>
                         <span className="font-medium tabular-nums text-ink">{value}</span>
                       </div>
@@ -346,7 +350,7 @@ function HorizonDropdown({
                 {flood.drivers.length > 0 && (
                   <ul className="space-y-1">
                     {flood.drivers.map((driver) => (
-                      <li key={`${driver.name}-${driver.value}`} className="flex flex-wrap items-baseline justify-between gap-2 text-[11px]">
+                      <li key={`${driver.name}-${driver.value}`} className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                         <span className="text-ink-muted">{driver.name}</span>
                         <span className="text-ink">{driver.value}{driver.impact ? ` · ${driver.impact}` : ''}</span>
                       </li>
@@ -364,12 +368,276 @@ function HorizonDropdown({
   )
 }
 
+
+// ─── Station detail headline ───────────────────────────────────────────────
+
+function ageLabel(asset: OperationalAsset): string {
+  const parts: string[] = []
+  if (asset.last_observed_at) parts.push(`observed ${asset.last_observed_at.slice(0, 10)}`)
+  if (asset.data_age_hours != null) {
+    parts.push(asset.data_age_hours < 48
+      ? `${Math.round(asset.data_age_hours)}h old`
+      : `${Math.round(asset.data_age_hours / 24)}d old`)
+  }
+  if (asset.latest_source) parts.push(asset.latest_source)
+  return parts.join(' · ')
+}
+
+function HeadlineNumbers({ asset }: { asset: OperationalAsset }) {
+  const status = asset.highest_severity
+    || (asset.active_alert_count > 0 ? `${asset.active_alert_count} active alert${asset.active_alert_count === 1 ? '' : 's'}` : 'No active alerts')
+  const items = [
+    {
+      label: 'Level',
+      value: asset.current_level_ft != null ? fmtNumber(asset.current_level_ft, 1) : '—',
+      unit: 'ft',
+      detail: asset.current_level_ft != null
+        ? (asset.warning_level_ft != null ? `warning at ${fmtNumber(asset.warning_level_ft, 1)} ft` : 'official reading')
+        : 'not reported',
+    },
+    {
+      label: 'Inflow',
+      value: asset.current_inflow != null ? fmtNumber(asset.current_inflow, 0) : '—',
+      unit: 'cusecs',
+      detail: asset.current_inflow != null ? 'official reading' : 'not reported',
+    },
+    {
+      label: 'Outflow',
+      value: asset.current_outflow != null ? fmtNumber(asset.current_outflow, 0) : '—',
+      unit: 'cusecs',
+      detail: asset.current_outflow != null
+        ? 'official reading'
+        : asset.current_discharge != null
+          ? `discharge ${fmtNumber(asset.current_discharge, 0)} cusecs`
+          : 'not reported',
+    },
+    {
+      label: 'Status',
+      value: status,
+      unit: '',
+      detail: asset.active_alert_count > 0
+        ? `${asset.active_alert_count} active alert${asset.active_alert_count === 1 ? '' : 's'}`
+        : 'no open alerts for this station',
+    },
+  ]
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {items.map(item => (
+          <div key={item.label} className="rounded-xl border border-line bg-surface p-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">{item.label}</div>
+            <div className="mt-1 text-3xl font-bold leading-tight text-ink">
+              {item.value}
+              {item.unit && <span className="ml-1 text-sm font-medium text-ink-muted">{item.unit}</span>}
+            </div>
+            <div className="mt-1 text-sm text-ink-muted">{item.detail}</div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-ink-subtle">
+        {ageLabel(asset) || 'Freshness not reported for this station.'}
+        {' '}Gate opening is derived in Soft OT, not measured, so it is not shown as a reading here.
+      </p>
+    </div>
+  )
+}
+
+function MethodPill({ method }: { method?: string | null }) {
+  if (!method) return <span className="text-ink-subtle">—</span>
+  const made = FORECAST_METHOD[method]
+  return (
+    <span
+      title={made?.hint}
+      className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+        method === 'persistence'
+          ? 'border-line-strong bg-surface-sunken text-ink-muted'
+          : 'border-brand/25 bg-brand-soft text-brand'
+      }`}
+    >
+      {made?.label ?? method}
+    </span>
+  )
+}
+
+// One forecast table: today (official) + 3/7/14 days, method named per row.
+function ForecastTable({
+  asset, prediction,
+}: {
+  asset?: OperationalAsset
+  prediction: V2AssetPrediction
+}) {
+  const todayValue = asset?.current_discharge ?? asset?.current_outflow ?? null
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="border-b border-line px-4 py-3">
+        <h2 className="text-base font-semibold text-ink">Forecast</h2>
+        <p className="text-sm text-ink-subtle">
+          Method shown with every number. Skill-gated: where the model loses to
+          “flow stays as today” (persistence), persistence is shown instead.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-line">
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Horizon</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Discharge</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">80% interval</th>
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Method</th>
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Confidence</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-b border-line bg-surface-alt">
+              <td className="px-4 py-2.5 font-medium text-ink">
+                Today
+                {asset?.last_observed_at && (
+                  <span className="block text-xs font-normal text-ink-subtle">
+                    observed {asset.last_observed_at.slice(0, 10)}
+                  </span>
+                )}
+              </td>
+              <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">
+                {todayValue != null ? `${fmtNumber(todayValue, 0)} cusecs` : '—'}
+              </td>
+              <td className="px-4 py-2.5 text-right text-ink-subtle">—</td>
+              <td className="px-4 py-2.5">
+                <span className="inline-block rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink-muted">
+                  Official reading
+                </span>
+              </td>
+              <td className="px-4 py-2.5 text-ink-subtle">—</td>
+            </tr>
+            {HORIZONS.map(days => {
+              const forecast = prediction.predictions[`${days}_day`]
+              const method = prediction.model_metadata.method_by_lead?.[String(days)] ?? null
+              const evidence = prediction.model_metadata.gate_evidence?.[String(days)]
+              const discharge = forecast?.discharge
+              const conf = forecast?.confidence
+              return (
+                <tr key={days} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2.5 font-medium text-ink">{days} days</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">
+                    {discharge?.value_cusecs != null ? `${fmtNumber(discharge.value_cusecs, 0)} cusecs` : '—'}
+                    {discharge?.value_m3s != null && (
+                      <span className="block text-xs font-normal text-ink-subtle">
+                        {fmtNumber(discharge.value_m3s, 0)} m³/s
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">
+                    {discharge?.confidence_lower_cusecs != null && discharge?.confidence_upper_cusecs != null
+                      ? `${fmtNumber(discharge.confidence_lower_cusecs, 0)} – ${fmtNumber(discharge.confidence_upper_cusecs, 0)}`
+                      : '—'}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <MethodPill method={method} />
+                    {evidence && GATE_EVIDENCE[evidence] && (
+                      <span className="mt-0.5 block text-xs text-ink-subtle">{GATE_EVIDENCE[evidence]}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 text-ink-muted">
+                    {conf == null
+                      ? 'Not yet validated'
+                      : conf < 0.2
+                        ? <span className="font-medium text-warn">Low ({(conf * 100).toFixed(0)}%)</span>
+                        : `${(conf * 100).toFixed(0)}%`}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-line px-4 py-2.5 text-sm text-ink-subtle">
+        Every shown forecast is recorded in the append-only ledger and scored when the day arrives —
+        see Predictions → Predicted vs Actual.
+      </p>
+    </div>
+  )
+}
+
+// One chart: 30-day actual discharge + forecast points with 80% band.
+function StationChart({ assetId }: { assetId: number }) {
+  const { data: chart, isPending, isError } = useQuery<V2ForecastChart>({
+    queryKey: ['v2-forecast-chart', assetId],
+    queryFn: () => waterApi.getV2ForecastChart(assetId),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+
+  if (isPending) return <Spinner label="Loading chart" />
+  if (isError || !chart) {
+    return (
+      <div className="rounded-xl border border-line bg-surface p-4 text-sm text-ink-subtle">
+        Discharge chart unavailable for this station.
+      </div>
+    )
+  }
+
+  const rows = chart.dates.map((d, i) => {
+    const lo = chart.confidence_lower[i]
+    const hi = chart.confidence_upper[i]
+    return {
+      date: d,
+      actual: chart.actual[i],
+      forecast: chart.forecast_3d[i] ?? chart.forecast_7d[i] ?? chart.forecast_14d[i],
+      band: lo != null && hi != null ? [lo, hi] : null,
+    }
+  })
+  const hasForecast = rows.some(r => r.forecast != null)
+
+  return (
+    <div className="rounded-xl border border-line bg-surface p-4">
+      <h2 className="text-base font-semibold text-ink">Discharge — last 30 days + forecast</h2>
+      <p className="mb-3 text-sm text-ink-subtle">
+        cusecs · solid = official readings · dashed = forecast · band = 80% interval
+      </p>
+      <div className="h-72 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
+            <XAxis dataKey="date" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} interval="preserveStartEnd" minTickGap={24} />
+            <YAxis tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} width={64} />
+            <RTooltip
+              contentStyle={{ background: 'rgb(var(--chart-tooltip-bg))', border: '1px solid rgb(var(--chart-tooltip-border))', borderRadius: 8, fontSize: 12 }}
+              formatter={(value: unknown, name: string) => {
+                if (Array.isArray(value)) {
+                  return [`${Number(value[0]).toLocaleString()} – ${Number(value[1]).toLocaleString()}`, '80% interval']
+                }
+                return [Number(value).toLocaleString(), name]
+              }}
+            />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+            {chart.danger_level != null && (
+              <ReferenceLine y={chart.danger_level} stroke="#c64b4b" strokeDasharray="4 4"
+                label={{ value: 'Danger', fontSize: 12, fill: '#c64b4b', position: 'insideTopRight' }} />
+            )}
+            {chart.warning_level != null && (
+              <ReferenceLine y={chart.warning_level} stroke="#d99a2b" strokeDasharray="4 4"
+                label={{ value: 'Warning', fontSize: 12, fill: '#d99a2b', position: 'insideTopRight' }} />
+            )}
+            <Area type="monotone" dataKey="band" stroke="none" fill="#1d7a5f" fillOpacity={0.14}
+              name="80% interval" isAnimationActive={false} />
+            <Line type="monotone" dataKey="actual" stroke="#1d7a5f" strokeWidth={2.5} dot={false}
+              name="Actual" connectNulls isAnimationActive={false} />
+            {hasForecast && (
+              <Line type="monotone" dataKey="forecast" stroke="#d99a2b" strokeWidth={2} strokeDasharray="6 3"
+                dot={{ r: 3 }} name="Forecast" connectNulls isAnimationActive={false} />
+            )}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
+
 function SourceBadges({ sources }: { sources: string[] }) {
   if (sources.length === 0) return <span className="text-ink-subtle">—</span>
   return (
     <div className="flex flex-wrap gap-1">
       {sources.map((source) => (
-        <span key={source} className="rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+        <span key={source} className="rounded border border-line px-1.5 py-0.5 text-xs font-medium text-ink-muted">
           {source}
         </span>
       ))}
@@ -460,11 +728,11 @@ function ObservationHistory({
         )}
         {asset && asset.weeks.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-line">
                   {['Week', 'Obs', 'Avg inflow', 'Min/Max', 'Avg level', 'Avg outflow', 'Avg discharge', 'Sources'].map((heading) => (
-                    <th key={heading} className="px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">{heading}</th>
+                    <th key={heading} className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">{heading}</th>
                   ))}
                 </tr>
               </thead>
@@ -473,7 +741,7 @@ function ObservationHistory({
                   <tr key={week.week_start} className="border-b border-line last:border-0">
                     <td className="px-3 py-2 font-medium text-ink-muted">
                       {week.week_start}
-                      {index === 0 && <span className="ml-1.5 text-[9px] font-semibold text-brand">LATEST</span>}
+                      {index === 0 && <span className="ml-1.5 text-xs font-semibold text-brand">LATEST</span>}
                     </td>
                     <td className="px-3 py-2 text-ink-muted">{week.observations}</td>
                     <td className="px-3 py-2 tabular-nums text-ink">{week.avg_inflow != null ? fmtNumber(week.avg_inflow) : '—'}</td>
@@ -562,9 +830,9 @@ export default function AnalystWorkspacePage() {
     <AppShell>
       <div className="space-y-5">
         <PageHeader
-          title="Analyst Workspace"
+          title="Station detail"
           sources={['irsa']}
-          description="3-, 7-, and 14-day forecasts, each with the method that made it. Open a horizon for the full reading."
+          description="One station, its official readings, and its forecast with the method named."
           icon={<BarChart3 className="h-6 w-6" />}
           action={
             <div className="flex flex-wrap items-center gap-2">
@@ -572,7 +840,7 @@ export default function AnalystWorkspacePage() {
                 value={assetId ?? ''}
                 onChange={(event) => setAssetId(Number(event.target.value))}
                 className={SELECT_CLASS}
-                aria-label="Select asset"
+                aria-label="Select station"
                 disabled={assets.length === 0}
               >
                 {assets.map((asset) => (
@@ -588,37 +856,48 @@ export default function AnalystWorkspacePage() {
           }
         />
 
-        {assetsQuery.isPending && <Spinner label="Loading assets" />}
+        {assetsQuery.isPending && <Spinner label="Loading stations" />}
         {assetsQuery.isError && (
-          <ErrorState title="Could not load assets" onRetry={() => void assetsQuery.refetch()} />
+          <ErrorState title="Could not load stations" onRetry={() => void assetsQuery.refetch()} />
         )}
         {!assetsQuery.isPending && !assetsQuery.isError && assets.length === 0 && (
-          <EmptyState title="No assets" message="No operational assets are available to forecast." />
+          <EmptyState title="No stations" message="No operational stations are available to forecast." />
         )}
 
         {assetId != null && assets.length > 0 && (
           <div className="space-y-3">
             {selected && (
-              <p className="text-xs text-ink-subtle">
-                {selected.canonical_name}
+              <p className="text-sm text-ink-subtle">
+                <span className="text-base font-semibold text-ink">{selected.canonical_name}</span>
+                {selected.river ? ` · ${selected.river}` : ''}
                 {selected.province ? ` · ${selected.province}` : ''}
-                {prediction?.model_metadata.features_used != null ? ` · ${prediction.model_metadata.features_used} features` : ''}
+                {selected.asset_type ? ` · ${labelize(selected.asset_type)}` : ''}
               </p>
             )}
 
-            {predictionQuery.isPending && <Spinner label="Running trained model" />}
+            {selected && <HeadlineNumbers asset={selected} />}
+
+            <StationChart assetId={assetId} />
+
+            {predictionQuery.isPending && <Spinner label="Loading forecast" />}
             {predictionQuery.isError && (
               <ErrorState
                 title="Forecast unavailable"
-                message="The trained model did not return a forecast for this asset."
+                message="The forecast service did not return a forecast for this station."
                 onRetry={() => void predictionQuery.refetch()}
               />
             )}
             {!predictionQuery.isPending && !predictionQuery.isError && !prediction && (
-              <EmptyState title="No forecast" message="The trained model returned no data for this asset." />
+              <EmptyState title="No forecast" message="The forecast service returned no data for this station." />
             )}
+            {prediction && <ForecastTable asset={selected} prediction={prediction} />}
+
             {prediction && (
               <div className="space-y-2">
+                <h2 className="pt-2 text-base font-semibold text-ink">Full reading per horizon</h2>
+                <p className="text-sm text-ink-subtle">
+                  Water stress, flood risk, rainfall, backtest and training metrics — open a horizon.
+                </p>
                 {HORIZONS.map((days) => (
                   <HorizonDropdown
                     key={days}

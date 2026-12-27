@@ -115,24 +115,27 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-size: 17px;
+    /* Type floor / scale (FE simplification): 16px root keeps the token
+       scale honest — micro 13px, caption/xs 14px, sm 16px, metric 36px —
+       so nothing meaningful renders below 12px. */
+    font-size: 16px;
   }
 
   @media (min-width: 1600px) {
     html {
-      font-size: 18px;
+      font-size: 17px;
     }
   }
 
   body {
     background-color: rgb(var(--canvas));
     color: rgb(var(--ink));
-    font-size: 1rem; /* 17-18px body - readable from the back of a projector room */
+    font-size: 0.9375rem; /* 15px body (prototype), data text uses sm/caption tokens */
     line-height: 1.6;
     font-feature-settings: 'cv05' 1; /* single-storey g, steadier at small sizes */
   }
 
-  /* Data tables read at 17px; headers stay compact but never below 14px. */
+  /* Data tables read at 16px; headers stay compact but never below 14px. */
   table {
     font-size: 1rem;
   }
@@ -257,12 +260,19 @@
  * label, table header, badge or chart tick can fall under the floor.
  * Unlayered + !important deliberately beats the generated utility class.
  */
+[class~="text-[8px]"],
 [class~="text-[9px]"],
 [class~="text-[10px]"],
 [class~="text-[11px]"],
 [class~="text-[12px]"] {
-  font-size: 0.875rem !important; /* 14px */
+  font-size: 0.875rem !important; /* 14px — above the 12px floor */
   line-height: 1.5 !important;
+}
+
+/* KPI numbers stay in the 28–36px band even on wide screens, where the
+   17px root would otherwise push text-metric (2.25rem) to ~38px. */
+.text-metric {
+  font-size: min(2.25rem, 36px);
 }
 
 /* ── Chart theme (single global rule) ────────────────────────────────────

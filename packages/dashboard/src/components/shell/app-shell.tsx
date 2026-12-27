@@ -55,10 +55,10 @@ export function AppShell({ children, className, navigationClassName }: {
             )}
           </main>
           <footer className="border-t border-line px-6 py-4">
-            <p className="text-center text-[11px] text-ink-subtle">
+            <p className="text-center text-caption text-ink-subtle">
               IBCP-SCADA · Indus Basin Cyber-Physical System · AquaVision AI (XGBoost · GEE MODIS/CHIRPS) · Simulation & telemetry
             </p>
-            <p className="mt-1 text-center font-mono text-[11px] text-ink-subtle">
+            <p className="mt-1 text-center font-mono text-caption text-ink-subtle">
               {APP_VERSION} · {APP_ENV}
             </p>
           </footer>

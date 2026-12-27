@@ -2,16 +2,24 @@
 
 // packages/dashboard/src/app/water/flood-map/page.tsx
 // AquaVision Flood Arrival Map - map left + sidebar right layout.
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Map } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Badge } from '@/components/ui/badge'
+import { KpiCard } from '@/components/ui/kpi'
 import { Spinner, ErrorState } from '@/components/ui/state'
 import { FloodArrivalMapDynamic } from '@/features/water/flood-arrival-map-dynamic'
 import { FloodMapSidebar } from '@/features/water/flood-map-sidebar'
 import { useFloodMapState } from '@/features/water/use-flood-map-state'
+import {
+  stationStatus,
+  shortStationName,
+  STATION_STATUS_LABEL,
+  STATION_STATUS_RANK,
+  type StationStatusLevel,
+} from '@/lib/river-geometry'
 
 export default function FloodMapPage() {
   return (
@@ -43,13 +51,77 @@ function FloodMapContent() {
     if (a) setSelectedAsset(a)
   }, [search, setSelectedAsset])
 
+  // River Corridor KPI row — every value derived from the station readings
+  // already fetched for the map (same stationStatus() as the map nodes).
+  // A KPI whose source value is absent is omitted, never estimated.
+  const kpis = useMemo(() => {
+    if (assets.length === 0) return null
+    const levels = assets.map((asset) => ({
+      asset,
+      level: stationStatus(asset, floodClassifications[asset.id]),
+    }))
+    const reporting = assets.filter(
+      (asset) => asset.value != null || asset.dischargeCusecs != null || asset.outflowCusecs != null,
+    )
+    const atWatchOrAbove = levels.filter(
+      ({ level }) => STATION_STATUS_RANK[level] >= STATION_STATUS_RANK.watch,
+    )
+    const worst: StationStatusLevel = levels.reduce<StationStatusLevel>(
+      (acc, { level }) => (STATION_STATUS_RANK[level] > STATION_STATUS_RANK[acc] ? level : acc),
+      'no-reading',
+    )
+    const worstNames = levels
+      .filter(({ level }) => level === worst && STATION_STATUS_RANK[level] >= STATION_STATUS_RANK.watch)
+      .map(({ asset }) => shortStationName(asset.name))
+    const observedTimes = assets
+      .map((asset) => (asset.observedAt ? new Date(asset.observedAt).getTime() : NaN))
+      .filter((ms) => !Number.isNaN(ms))
+    const latestObserved = observedTimes.length > 0 ? Math.max(...observedTimes) : null
+    const ageHours = latestObserved != null ? (arrivalNow - latestObserved) / 3_600_000 : null
+    const ageLabel =
+      ageHours == null
+        ? null
+        : ageHours <= 24
+          ? `observed ${Math.max(0, Math.round(ageHours))}h ago`
+          : ageHours <= 48
+            ? `aging · observed ${Math.round(ageHours)}h ago`
+            : `STALE · observed ${(ageHours / 24).toFixed(1)}d ago`
+    return {
+      systemStatus: STATION_STATUS_LABEL[worst],
+      systemSeverity:
+        worst === 'critical' ? 'Critical' : worst === 'warning' ? 'Warning' : worst === 'watch' ? 'Stressed' : null,
+      systemDetail:
+        worstNames.length > 0
+          ? worstNames.slice(0, 2).join(', ') + (worstNames.length > 2 ? ` +${worstNames.length - 2} more` : '')
+          : levels.every(({ level }) => level === 'normal')
+            ? 'All stations within safe range'
+            : `${reporting.length} of ${assets.length} stations have a reading`,
+      reporting: reporting.length,
+      total: assets.length,
+      reportingDetail:
+        reporting.length === assets.length
+          ? 'Every station has an official reading'
+          : `${assets.length - reporting.length} without a reading`,
+      watchCount: atWatchOrAbove.length,
+      watchDetail:
+        atWatchOrAbove.length === 0
+          ? 'No station at watch or above'
+          : atWatchOrAbove
+              .map(({ asset }) => shortStationName(asset.name))
+              .slice(0, 2)
+              .join(', ') + (atWatchOrAbove.length > 2 ? ` +${atWatchOrAbove.length - 2} more` : ''),
+      latestObserved,
+      ageLabel,
+    }
+  }, [assets, floodClassifications, arrivalNow])
+
   return (
     <AppShell>
       <div className="space-y-4">
         <PageHeader
           title="Flood Arrival Map"
           sources={['irsa', 'ffd']}
-          description="Where a flood wave goes next and when it arrives — click a station for downstream impact, or a district for exposure."
+          description="The Indus corridor station by station — official outflow at every barrage and gauge. Click a station for downstream arrival, or a district for exposure. River lines are approximate."
           icon={<Map className="h-6 w-6" />}
           action={
             <div className="flex items-center gap-2">
@@ -67,8 +139,49 @@ function FloodMapContent() {
           }
         />
 
+        {kpis && (
+          <div
+            className={`grid grid-cols-2 gap-3 ${kpis.latestObserved != null ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}
+          >
+            <KpiCard
+              label="System status"
+              value={kpis.systemStatus}
+              detail={kpis.systemDetail}
+              severity={kpis.systemSeverity}
+            />
+            <KpiCard
+              label="Stations reporting"
+              value={
+                <>
+                  {kpis.reporting} <span className="text-ink-subtle">/ {kpis.total}</span>
+                </>
+              }
+              detail={kpis.reportingDetail}
+            />
+            <KpiCard
+              label="Watch or above"
+              value={kpis.watchCount}
+              detail={kpis.watchDetail}
+              severity={kpis.watchCount > 0 ? 'Stressed' : null}
+            />
+            {kpis.latestObserved != null && (
+              <KpiCard
+                label="Data as of"
+                value={new Date(kpis.latestObserved).toLocaleDateString(undefined, {
+                  day: 'numeric',
+                  month: 'short',
+                })}
+                detail={`${new Date(kpis.latestObserved).toLocaleTimeString(undefined, {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}${kpis.ageLabel ? ` · ${kpis.ageLabel}` : ''}`}
+              />
+            )}
+          </div>
+        )}
+
         <div className="relative">
-          <div className="flex gap-0 rounded-2xl border border-line overflow-hidden" style={{ height: 'calc(100vh - 330px)', minHeight: '520px' }}>
+          <div className="flex gap-0 rounded-2xl border border-line overflow-hidden" style={{ height: 'calc(100vh - 470px)', minHeight: '520px' }}>
             <div className="flex-1 relative">
               {loading ? (
                 <div className="flex h-full items-center justify-center bg-canvas">
@@ -143,7 +256,7 @@ function FloodMapContent() {
           {/* Mobile sidebar toggle */}
           <button
             onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
-            className="lg:hidden fixed bottom-6 right-6 z-[1001] flex items-center gap-2 rounded-full border border-line-strong bg-surface px-4 py-3 text-xs font-medium text-ink shadow-xl backdrop-blur hover:bg-surface-alt transition-colors"
+            className="lg:hidden fixed bottom-6 right-6 z-[1001] flex items-center gap-2 rounded-full border border-line-strong bg-surface px-4 py-3 text-[13px] font-medium text-ink shadow-xl backdrop-blur hover:bg-surface-alt transition-colors"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             Controls
