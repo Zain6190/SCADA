@@ -45,6 +45,8 @@ class TickResult:
     divergences: List[Dict[str, Any]] = field(default_factory=list)
     cursor: Optional[str] = None
 
+SURGE_CUSECS = 80_000.0  # added by each "inflow surge" command
+
 
 class OtRuntime:
     def __init__(self, sim_minutes: float = 15.0) -> None:
@@ -67,6 +69,7 @@ class OtRuntime:
         self.modes: Dict[int, str] = {d.asset_id: "TRACK" for d in DEVICE_CATALOG}
         self._prev_level: Dict[int, float] = {}
         self.divergences: Dict[int, Dict[str, Any]] = {}
+        self.surges: Dict[int, float] = {}  # injected flood water, kept until cleared
 
     @property
     def anchored(self) -> bool:
@@ -226,6 +229,7 @@ class OtRuntime:
             "modes": {str(k): v for k, v in self.modes.items()},
             "gates": {str(k): plc.gate_cmd_pct for k, plc in self.plcs.items()},
             "faults": faults,
+            "surges": {str(k): v for k, v in self.surges.items()},
         }
 
     def restore_state(self, state: Dict[str, Any]) -> None:
@@ -252,14 +256,20 @@ class OtRuntime:
                         self.inject_fault(asset_id, flag)
                     except ValueError:
                         continue
+        self.surges = {int(k): float(v) for k, v in (state.get("surges") or {}).items()}
         self._seed_routes()
         self._sync_track_assets()
+        for asset_id in self.surges:
+            self._apply_surge_to_rtu(asset_id)
 
     def inject_fault(self, asset_id: int, kind: str) -> None:
         if kind == "inflow_surge":
-            self.plant.add_surge(asset_id, 80_000)
-            if self.series_loaded:
-                self.modes[asset_id] = "SCENARIO"
+            if not self.series_loaded:
+                self.plant.add_surge(asset_id, SURGE_CUSECS)
+                return
+            self.surges[asset_id] = self.surges.get(asset_id, 0.0) + SURGE_CUSECS
+            self.modes[asset_id] = "SCENARIO"
+            self._apply_surge_to_rtu(asset_id)
             return
         if asset_id in self.rtus:
             self.rtus[asset_id].inject_fault(kind)
@@ -273,11 +283,26 @@ class OtRuntime:
             return
         raise ValueError(f"No Soft OT device on asset {asset_id}")
 
+    def _apply_surge_to_rtu(self, asset_id: int) -> None:
+        """Put official flow plus surge on an RTU site, so the map repaints at once.
+
+        A barrage has to pass the surge through its gate; _scenario_plc does that.
+        """
+        day, tank = self._day_values(asset_id), self.plant.tanks.get(asset_id)
+        if asset_id not in self.rtus or day is None or tank is None:
+            return
+        surge = self.surges.get(asset_id, 0.0)
+        flow = day.discharge_cusecs if day.discharge_cusecs is not None else day.outflow_cusecs
+        flow = float(flow if flow is not None else day.inflow_cusecs or 0.0)
+        tank.inflow_cusecs = float(day.inflow_cusecs if day.inflow_cusecs is not None else flow) + surge
+        tank.outflow_cusecs = tank.discharge_cusecs = flow + surge
+
     def clear_faults(self, asset_id: int) -> None:
         if asset_id in self.rtus:
             self.rtus[asset_id].clear_faults()
         if asset_id in self.plcs:
             self.plcs[asset_id].clear_faults()
+        self.surges.pop(asset_id, None)
         if not self.series_loaded:
             return
         derived = self._derived_gate(asset_id)
@@ -586,7 +611,7 @@ class OtRuntime:
         plc = self.plcs[spec.asset_id]
         level = float(day.level_ft if day.level_ft is not None else plc.spec.normal_level_ft)
         prev = self._prev_level.get(spec.asset_id, level)
-        inflow = float(day.inflow_cusecs or 0.0)
+        inflow = float(day.inflow_cusecs or 0.0) + self.surges.get(spec.asset_id, 0.0)
         down_id = downstream_asset_id(spec.asset_id)
         down_crit = self.plant.is_critical(down_id) if down_id else False
         decision = decide_interlocks(
@@ -685,6 +710,10 @@ class OtRuntime:
             "outflow_cusecs": day.outflow_cusecs if day.outflow_cusecs is not None else 0.0,
             "discharge_cusecs": day.discharge_cusecs if day.discharge_cusecs is not None else 0.0,
         }
+        if self.surges.get(spec.asset_id):
+            self._apply_surge_to_rtu(spec.asset_id)
+            live = self.plant.as_ai(spec.asset_id)
+            ai.update({k: live[k] for k in ("inflow_cusecs", "outflow_cusecs", "discharge_cusecs")})
         packets = self.rtus[spec.asset_id].scan(ai, now=quality_now, official_at=official_at)
         packet = packets[-1] if packets else None
         rtu = self.rtus[spec.asset_id]
@@ -780,7 +809,7 @@ class OtRuntime:
 
     def _calc_for(self, spec, day: OfficialDay, plc: SoftPLC) -> Dict[str, Any]:
         level = float(day.level_ft) if day.level_ft is not None else float(spec.normal_level_ft)
-        inflow = float(day.inflow_cusecs or 0.0)
+        inflow = float(day.inflow_cusecs or 0.0) + self.surges.get(spec.asset_id, 0.0)
         offtake = float(day.canal_offtake_cusecs or 0.0)
         dead = float(spec.dead_level_ft)
         normal = float(spec.normal_level_ft)

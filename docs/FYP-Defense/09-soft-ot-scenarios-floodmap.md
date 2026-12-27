@@ -99,10 +99,10 @@ $A = "Authorization: Bearer $T"
 
 curl.exe -s -H $A http://localhost:8100/water/ot/status              # 1) baseline
 curl.exe -s -X POST -H $A -H "Content-Type: application/json" http://localhost:8100/water/ot/hmi/fault `
-       -d '{\"asset_id\":1,\"kind\":\"inflow_surge\"}'                # 2) inject
+       -d '{\"asset_id\":9,\"kind\":\"inflow_surge\"}'                # 2) inject, run twice (+80,000 each)
 curl.exe -s -H $A http://localhost:8100/water/ot/process-view        # 3) interlock/divergence visible
 curl.exe -s -H $A http://localhost:8100/water/flood-map/territory    # 4) repaint in SCENARIO
-curl.exe -s -X POST -H $A http://localhost:8100/water/ot/anchor      # 5) restore official state
+curl.exe -s -X POST -H $A http://localhost:8100/water/ot/anchor      # 5) then POST kind=clear to leave scenario
 ```
 
 Open `http://localhost:3000/water/ot` and `http://localhost:3000/water/flood-map` to see
