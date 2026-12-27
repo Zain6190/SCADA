@@ -271,6 +271,9 @@ def upsert_preds(rows: list[dict], model_version: str, target_month) -> None:
                                   confidence = EXCLUDED.confidence,
                                   lower_bound = EXCLUDED.lower_bound,
                                   upper_bound = EXCLUDED.upper_bound
+                    -- Final after the target month's first week: that week's run
+                    -- is the first one that sees the complete previous month.
+                    WHERE water_predictions_weekly.target_week_start_date + 7 > CURRENT_DATE
                     """
                 ),
                 {

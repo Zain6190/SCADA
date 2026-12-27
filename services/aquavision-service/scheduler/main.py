@@ -680,6 +680,35 @@ def job_run_predictions():
         session.close()
 
 
+def job_issue_forecasts():
+    """Write today's displayed forecasts to the append-only ledger.
+
+    Runs at startup and every 6 hours: the first run of a day stores them, later
+    runs only read a count. A day the laptop is off has no forecast to verify.
+    """
+    from ml.forecast_ledger import PKT, issue_forecasts
+    if datetime.now(timezone.utc).astimezone(PKT).hour < 7:
+        return  # the morning IRSA bulletin (06:30 PKT) is not in yet
+    pipeline_type = "forecast_ledger"
+    session = get_db_session()
+    run_id = None
+    try:
+        if not acquire_pipeline_lock(session, pipeline_type):
+            return
+        run_id = create_pipeline_run(session, pipeline_type)
+        result = issue_forecasts(session)
+        status = "FAILED" if result["failed"] else "SUCCESS"
+        complete_pipeline_run(session, run_id, status, f"Ledger: {result}")
+    except Exception as e:
+        session.rollback()
+        if run_id is not None:
+            complete_pipeline_run(session, run_id, "FAILED", str(e))
+        logger.exception(f"Forecast ledger error: {e}")
+    finally:
+        release_pipeline_lock(session, pipeline_type)
+        session.close()
+
+
 def job_alert_sla_scan():
     """Every 6 h: ACK-SLA escalations, overdue instructions, UC-4 auto-close."""
     session = get_db_session()
@@ -778,6 +807,10 @@ if __name__ == "__main__":
 
     schedule.every(6).hours.do(job_run_predictions)
 
+    # Forecast ledger: 07:45 PKT, after the morning IRSA bulletin
+    schedule.every().day.at("02:45").do(job_issue_forecasts)
+    schedule.every(6).hours.do(job_issue_forecasts)
+
     # Heartbeat: every 6 hours (health.py thresholds assume this interval)
     schedule.every(6).hours.do(update_heartbeat)
 
@@ -796,6 +829,9 @@ if __name__ == "__main__":
 
     logger.info("Catching up missed IRSA bulletins...")
     job_irsa_catchup()
+
+    logger.info("Storing today's forecasts...")
+    job_issue_forecasts()
 
     logger.info("Checking WAI pipeline freshness...")
     job_wai_catchup()

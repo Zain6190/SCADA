@@ -14,7 +14,7 @@ const TONE: Record<string, BadgeTone> = {
 
 function tooltip(r: V2AssetReliability): string {
   if (r.mape_pct == null) {
-    return `${r.n} scored forecast${r.n === 1 ? '' : 's'} — not yet scored against REAL observations`
+    return `${r.n} scored forecast${r.n === 1 ? '' : 's'} — none checked against an official reading yet`
   }
   const window =
     r.first_scored && r.last_scored
@@ -22,7 +22,7 @@ function tooltip(r: V2AssetReliability): string {
         ? r.first_scored
         : `${r.first_scored} → ${r.last_scored}`
       : 'window unknown'
-  return `${r.n} scored forecast${r.n === 1 ? '' : 's'} · MAPE ${r.mape_pct}% · ${window} · REAL forecast errors only`
+  return `${r.n} scored forecast${r.n === 1 ? '' : 's'} · MAPE ${r.mape_pct}% · ${window} · live forecasts only, no backtests`
 }
 
 export function ReliabilityBadge({ r }: { r?: V2AssetReliability | null }) {

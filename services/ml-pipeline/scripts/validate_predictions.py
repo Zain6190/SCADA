@@ -60,7 +60,8 @@ def validate() -> dict:
                       AND i.week_start_date = p.target_week_start_date
                       AND i.quality_status = 'VALID'
                 WHERE (:model_version IS NULL OR p.model_version = :model_version)
-                  AND p.actual_value IS NULL
+                  -- a refetched month can change: score it again
+                  AND (p.actual_value IS NULL OR p.actual_value <> i.wai_score)
                 """
             ),
             {"model_version": MODEL_VERSION},

@@ -3,7 +3,7 @@
 'use client'
 
 import { useState, useEffect, Suspense } from 'react'
-import { Cpu, RefreshCw, AlertTriangle, FlaskConical, TrendingUp, Activity, Zap, Waves } from 'lucide-react'
+import { Cpu, RefreshCw, AlertTriangle, FlaskConical, TrendingUp, Activity, Zap, Waves, ClipboardCheck } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
@@ -15,6 +15,7 @@ import type { MLPrediction, V2AssetReliability } from '@/features/water/types'
 import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import { fmtDateTime } from '@/lib/format'
 import V2PredictionsTab from './v2-tab'
+import VerificationTab from './verification-tab'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
 const RISK_COLORS: Record<string, string> = {
@@ -71,7 +72,7 @@ interface WAIPrediction {
 }
 
 export default function PredictionsPage() {
-  const [tab, setTab] = useState<'v2' | 'flood' | 'wai'>('v2')
+  const [tab, setTab] = useState<'v2' | 'flood' | 'wai' | 'verify'>('v2')
 
   return (
     <AppShell>
@@ -118,11 +119,23 @@ export default function PredictionsPage() {
             <TrendingUp className="mr-1.5 inline h-4 w-4" />
             Water Stress Predictions
           </button>
+          <button
+            onClick={() => setTab('verify')}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+              tab === 'verify'
+                ? 'bg-brand-soft text-brand'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            <ClipboardCheck className="mr-1.5 inline h-4 w-4" />
+            Predicted vs Actual
+          </button>
         </div>
 
         {tab === 'v2' && <V2PredictionsTab />}
         {tab === 'flood' && <FloodPredictionsTab />}
         {tab === 'wai' && <WAIPredictionsTab />}
+        {tab === 'verify' && <VerificationTab />}
       </div>
     </AppShell>
   )
@@ -152,8 +165,8 @@ function FloodPredictionsTab() {
   })
 
   const { data: reliability } = useQuery({
-    queryKey: ['v2-reliability'],
-    queryFn: () => waterApi.getV2Reliability(),
+    queryKey: ['v2-reliability', 'xgboost'],
+    queryFn: () => waterApi.getV2Reliability('xgboost'),
     staleTime: 5 * 60_000,
     retry: 1,
   })

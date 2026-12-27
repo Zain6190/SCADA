@@ -159,20 +159,16 @@ class _FakeResult:
 
 
 class TestComputeAccuracyClassifier:
-    def _pred(self, needs_reg, needs_clf, prob=0.8):
+    def _pred(self, prob=0.8):
         now = datetime.now(timezone.utc)
         return {
             "id": 1, "asset_id": 1,
             "generated_at": now - timedelta(days=7),
             "target_time": now - timedelta(hours=1),
-            "predicted_level_ft": 10.0, "predicted_inflow": 5000.0,
-            "predicted_outflow": None, "predicted_discharge": None,
             "flood_probability": prob,
-            "model_version": "xgb_1_7d",
-            "needs_reg": needs_reg, "needs_clf": needs_clf,
         }
 
-    def _run(self, pred, scalar_results, actual_row=None):
+    def _run(self, pred, scalar_results):
         from scripts.compute_accuracy import compute_accuracy
 
         session = MagicMock()
@@ -189,8 +185,6 @@ class TestComputeAccuracyClassifier:
                 return _ScalarRes(next(scalars))
             if "SELECT inflow_cusecs FROM" in sql:
                 return _ScalarRes(next(scalars))
-            if "SELECT water_level_ft" in sql:
-                return _FakeResult(one=actual_row)
             if "INSERT" in sql:
                 inserts.append(params)
                 return _FakeResult()
@@ -199,13 +193,12 @@ class TestComputeAccuracyClassifier:
         session.execute.side_effect = _execute
         return compute_accuracy(session, dry_run=False), session, inserts
 
-    def test_classifier_row_scored_without_regression(self):
-        pred = self._pred(needs_reg=False, needs_clf=True)
+    def test_classifier_row_is_scored(self):
+        pred = self._pred()
         results, session, inserts = self._run(pred, ["HIGH"])
 
         assert results == {
-            "matched": 0, "errors": 0, "skipped": 0,
-            "clf_scored": 1, "clf_skipped": 0,
+            "errors": 0, "clf_scored": 1, "clf_skipped": 0,
         }
         assert len(inserts) == 1
         assert inserts[0]["model_version"] == "flood_classifier_h7"
@@ -215,31 +208,13 @@ class TestComputeAccuracyClassifier:
         session.commit.assert_called_once()
 
     def test_unknown_outcome_skips_without_insert(self):
-        pred = self._pred(needs_reg=False, needs_clf=True)
+        pred = self._pred()
         results, session, inserts = self._run(pred, [None, None, None])
 
         assert results["clf_skipped"] == 1
         assert results["clf_scored"] == 0
         assert inserts == []
         session.commit.assert_not_called()
-
-    def test_both_branches_score_on_same_row(self):
-        pred = self._pred(needs_reg=True, needs_clf=True, prob=0.6)
-        actual_row = {
-            "water_level_ft": None, "inflow_cusecs": 4000.0,
-            "outflow_cusecs": None, "discharge_cusecs": None,
-            "observed_at": datetime.now(timezone.utc), "data_origin": "REAL",
-        }
-        results, session, inserts = self._run(
-            pred, ["HIGH"], actual_row=actual_row
-        )
-
-        assert results["clf_scored"] == 1
-        assert results["matched"] == 1
-        assert len(inserts) == 2
-        versions = {p["model_version"] for p in inserts}
-        assert versions == {"flood_classifier_h7", "xgb_1_7d"}
-        session.commit.assert_called_once()
 
 
 class TestRejectedServingGate:

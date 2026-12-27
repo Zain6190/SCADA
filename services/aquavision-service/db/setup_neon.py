@@ -429,6 +429,12 @@ cur.execute('CREATE INDEX IF NOT EXISTS ix_water_obs_asset_date_source ON aquavi
 conn.commit()
 print("Source-aware columns OK")
 
+# Append-only forecast ledger (alembic 021 runs the same file)
+cur.execute('ALTER TABLE IF EXISTS aquavision.water_ffd_observations ADD COLUMN IF NOT EXISTS outflow_cusecs NUMERIC')
+cur.execute(pathlib.Path("db/forecast_ledger.sql").read_text(encoding="utf-8"))
+conn.commit()
+print("Forecast ledger OK")
+
 # 5. Create views (canonical definitions: alembic/versions/014_create_source_aware_views.sql)
 cur.execute("DROP VIEW IF EXISTS aquavision.v_best_observations")
 cur.execute('''CREATE VIEW aquavision.v_best_observations AS
@@ -465,8 +471,8 @@ print("Views OK")
 # 6. Stamp Alembic — setup_neon is the schema source of truth, so every run
 # stamps the head it just applied (self-heals drifted version rows).
 cur.execute("CREATE TABLE IF NOT EXISTS aquavision.alembic_version (version_num VARCHAR(32) NOT NULL, CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))")
-cur.execute("UPDATE aquavision.alembic_version SET version_num = '019' WHERE version_num <> '019'")
-cur.execute("INSERT INTO aquavision.alembic_version (version_num) SELECT '019' WHERE NOT EXISTS (SELECT 1 FROM aquavision.alembic_version)")
+cur.execute("UPDATE aquavision.alembic_version SET version_num = '021' WHERE version_num <> '021'")
+cur.execute("INSERT INTO aquavision.alembic_version (version_num) SELECT '021' WHERE NOT EXISTS (SELECT 1 FROM aquavision.alembic_version)")
 conn.commit()
 print("Alembic version OK")
 

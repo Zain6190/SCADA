@@ -1315,6 +1315,7 @@ def store_prediction(
     horizon_days: int = 7,
     flood_probability: float = None,
     highflow_probability: float = None,
+    notes: str = "Auto-persisted by threshold engine",
 ):
     """Store an ML prediction in water_asset_forecasts for historical tracking."""
     from infrastructure.db.models import WaterAssetForecast
@@ -1335,7 +1336,7 @@ def store_prediction(
         highflow_probability=highflow_probability,
         confidence=confidence,
         model_version=model_version or f"xgb_{asset_id}_{horizon_days}d",
-        notes=f"Auto-persisted by threshold engine",
+        notes=notes,
     )
     db.add(forecast)
     db.flush()
@@ -1365,6 +1366,7 @@ def run_prediction_pipeline(db: Session = None) -> dict:
             try:
                 from ml.models.flood_predictor import FloodPredictor
                 from ml.features.feature_engineering import FloodFeatureBuilder
+                from ml.forecast_ledger import model_fingerprint
                 from pathlib import Path
                 from datetime import datetime as dt
                 import numpy as np
@@ -1458,6 +1460,7 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                             horizon_days=horizon,
                             flood_probability=flood_probability,
                             highflow_probability=highflow_probability,
+                            notes=model_fingerprint(asset.id, horizon),
                         )
                     else:
                         from ml.targets import resolve_target_field
@@ -1475,6 +1478,7 @@ def run_prediction_pipeline(db: Session = None) -> dict:
                             horizon_days=horizon,
                             flood_probability=flood_probability,
                             highflow_probability=highflow_probability,
+                            notes=model_fingerprint(asset.id, horizon),
                         )
                     total_stored += 1
                 
