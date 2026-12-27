@@ -231,10 +231,7 @@ function AssetPredictionDetail({ assetId }: { assetId: number }) {
         <div>
           <h3 className="text-lg font-bold text-ink">{data.asset_name}</h3>
           <p className="text-xs text-ink-subtle">
-            Method: {data.model_metadata.prediction_method}
-            {data.model_metadata.features_used != null && (
-              <> | Features: {data.model_metadata.features_used}</>
-            )}
+            Each forecast names the method that made it.
           </p>
         </div>
         <div className="flex items-center gap-2">

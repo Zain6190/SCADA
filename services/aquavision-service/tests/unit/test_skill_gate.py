@@ -128,6 +128,23 @@ def test_shipped_replay_belongs_to_the_shipped_models():
             assert sg._replay_evidence(a, h)[0] is not None, (a, h)
 
 
+def test_barrage_trend_describes_the_displayed_forecast(monkeypatch):
+    # Sukkur showed -62 % from the rejected model beside a "no change" forecast.
+    from ml.models.prediction_v2 import AquaVisionPredictionModel
+    model = AquaVisionPredictionModel(session=None)
+    monkeypatch.setattr(model, "_get_discharge_trend", lambda a: 5.0)
+
+    def trend(method):
+        return model._build_lead_time_forecast(
+            asset_id=7, asset_type="barrage", lead_time=3, current_obs={"inflow_cusecs": 100.0},
+            wai_score=50, rainfall_anomaly=None, et_anomaly=None, weather=None, flood_prob=None,
+            warn_level=None, danger_level=None, ml_predictions={3: {"predicted_cusecs": 38.0}},
+            upstream_discharge=100.0, gate_method=method).water_stress.trend
+
+    assert trend("persistence") == 0
+    assert trend("physics_routing") == 9  # 5 %/day, damped 0.6, 3 days
+
+
 def test_gate_replaces_the_number_and_its_band():
     pred = {"predicted_cusecs": 200.0, "lower_bound": 150.0, "upper_bound": 260.0,
             "target_field": "outflow", "ci_method": "quantile_q10_q90"}

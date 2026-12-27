@@ -247,11 +247,11 @@ def _compute_flood_risk(
             "impact": "high" if flood_probability > 0.6 else "medium" if flood_probability > 0.3 else "low",
         })
     if discharge_trend is not None:
-        direction = "increasing" if discharge_trend > 0 else "decreasing"
+        direction = "increasing" if discharge_trend > 0 else "decreasing" if discharge_trend < 0 else "(no change)"
         drivers.append({
             "name": "Discharge trend",
             "value": f"{abs(discharge_trend):.1f}% {direction}",
-            "impact": "high" if abs(discharge_trend) > 15 else "medium",
+            "impact": "high" if abs(discharge_trend) > 15 else "medium" if discharge_trend else "low",
         })
     if rainfall_mm is not None:
         drivers.append({
@@ -1007,7 +1007,17 @@ class AquaVisionPredictionModel:
 
         # 1. Water Stress
         discharge_trend = None
-        if lead_time in ml_predictions:
+        if gate_method == "persistence":
+            discharge_trend = 0.0  # the displayed forecast is "no change"
+        elif gate_method == "physics_routing" and upstream_discharge:
+            from ml.skill_gate import route_projection
+            from ml.targets import flow_baseline_cusecs
+
+            today = flow_baseline_cusecs(current_obs, None)
+            if today > 0:
+                shown = route_projection(upstream_discharge, self._get_discharge_trend(asset_id), lead_time)
+                discharge_trend = (shown - today) / today * 100
+        elif lead_time in ml_predictions:
             # Estimate trend from ML prediction vs current — baseline must match
             # the model's target (an outflow model compares against outflow, not
             # inflow, or the trend sign/magnitude is nonsense).

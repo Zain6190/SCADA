@@ -564,7 +564,7 @@ export default function AnalystWorkspacePage() {
         <PageHeader
           title="Analyst Workspace"
           sources={['irsa']}
-          description="3-, 7-, and 14-day forecasts from the trained model. Open a horizon for the full reading."
+          description="3-, 7-, and 14-day forecasts, each with the method that made it. Open a horizon for the full reading."
           icon={<BarChart3 className="h-6 w-6" />}
           action={
             <div className="flex flex-wrap items-center gap-2">
@@ -602,7 +602,6 @@ export default function AnalystWorkspacePage() {
               <p className="text-xs text-ink-subtle">
                 {selected.canonical_name}
                 {selected.province ? ` · ${selected.province}` : ''}
-                {prediction?.model_metadata.prediction_method ? ` · ${prediction.model_metadata.prediction_method}` : ''}
                 {prediction?.model_metadata.features_used != null ? ` · ${prediction.model_metadata.features_used} features` : ''}
               </p>
             )}

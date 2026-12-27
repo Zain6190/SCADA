@@ -110,7 +110,7 @@ function ForecastBlock({ forecast, method }: { forecast: V2LeadTimeForecast; met
         <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">7-day forecast</p>
         <span className="text-[10px] text-ink-muted">{methodLabel(method)}</span>
       </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+      <div className="grid gap-y-1.5 text-[11px]">
         <div className="flex justify-between gap-2">
           <span className="text-ink-subtle">Stress</span>
           <span className="font-medium text-ink">
@@ -156,7 +156,7 @@ function AssetCard({
     <Link href={id != null ? `/water/operator/assets?highlight=${id}` : '/water/predictions'}>
       <Card className="group h-full cursor-pointer transition-all hover:border-brand/25 hover:bg-surface">
         <CardBody className="p-4">
-          <div className="mb-3 flex items-start justify-between gap-2">
+          <div className="mb-3 space-y-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-ink">{name}</p>
               <p className="text-[11px] text-ink-subtle">
@@ -164,7 +164,7 @@ function AssetCard({
                 {river ? ` · ${river}` : ''}
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <ReliabilityBadge r={reliability} />
               {asset && asset.active_alert_count > 0 && (
                 <Badge tone={severityTone(asset.highest_severity)}>
@@ -209,7 +209,7 @@ function AssetCard({
                 {asset.current_level_ft != null && !bar && (
                   <ReadingValue label="Level" value={asset.current_level_ft} unit="ft" />
                 )}
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                <div className="grid gap-y-1.5 text-[11px]">
                   <ReadingValue label="Inflow" value={asset.current_inflow} unit="cusecs" />
                   <ReadingValue label="Outflow" value={asset.current_outflow} unit="cusecs" />
                   <ReadingValue label="Discharge" value={asset.current_discharge} unit="cusecs" />
