@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, Polygon, Tooltip, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { SEVERITY_STYLES, normalizeSeverity, type SeverityLevel } from '@/lib/severity'
-import { DARK_GRAY_TILES, DARK_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
+import { LIGHT_GRAY_TILES, LIGHT_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
 import {
   PAKISTAN_MAX_BOUNDS,
   PAKISTAN_CENTER,
@@ -54,9 +54,9 @@ function FeaturePolygons({
           key={`${feature.regionId}-${i}`}
           positions={ring}
           pathOptions={{
-            color: style.dot,
+            color: style.fill,
             weight: severity === 'Critical' || severity === 'Severe' ? 2.5 : 1.5,
-            fillColor: style.dot,
+            fillColor: style.fill,
             fillOpacity: severity === 'Critical' || severity === 'Severe' ? 0.55 : 0.35,
           }}
           eventHandlers={{ click: () => onSelect?.(feature) }}
@@ -132,8 +132,8 @@ export function WaterMap({ features, height = 520, onSelect }: WaterMapProps) {
         style={{ height: '100%', width: '100%', background: '#0b1220' }}
       >
         <TileLayer
-          attribution={DARK_GRAY_ATTRIBUTION}
-          url={DARK_GRAY_TILES}
+          attribution={LIGHT_GRAY_ATTRIBUTION}
+          url={LIGHT_GRAY_TILES}
           maxZoom={GRAY_TILES_MAX_ZOOM}
           noWrap={true}
         />

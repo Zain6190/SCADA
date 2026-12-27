@@ -17,7 +17,7 @@ import type {
   AssetWeeklySummary, ModelPerformance, OperationalAsset, V2LeadTimeForecast,
   V2AccuracyDetail, V2AssetPrediction, V2ForecastChart,
 } from '@/features/water/types'
-import { FORECAST_METHOD, GATE_EVIDENCE } from '@/features/water/forecast-method'
+import { FORECAST_METHOD, GATE_EVIDENCE, todayFlow } from '@/features/water/forecast-method'
 import {
   ResponsiveContainer, ComposedChart, Line, Area, XAxis, YAxis,
   Tooltip as RTooltip, CartesianGrid, Legend, ReferenceLine,
@@ -466,7 +466,7 @@ function ForecastTable({
   asset?: OperationalAsset
   prediction: V2AssetPrediction
 }) {
-  const todayValue = asset?.current_discharge ?? asset?.current_outflow ?? null
+  const todayValue = todayFlow(asset)
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="border-b border-line px-4 py-3">

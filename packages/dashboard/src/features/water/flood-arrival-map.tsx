@@ -32,6 +32,7 @@ import {
   FLOW_LABEL_MIN_ZOOM,
   stationLabelSide,
   stationLabelOffset,
+  stationFlow,
   stationStatus,
   shortStationName,
   type StationStatusLevel,
@@ -175,7 +176,7 @@ const STATUS_LEGEND: Array<{ level: StationStatusLevel; label: string }> = [
   { level: 'watch', label: 'Watch' },
   { level: 'warning', label: 'Warning' },
   { level: 'critical', label: 'Critical' },
-  { level: 'no-reading', label: 'No reading' },
+  { level: 'no-reading', label: 'Not rated' },
 ]
 
 function getPulseClass(hours: number): string {
@@ -287,10 +288,10 @@ function makeStationIcon({
   const side = stationLabelSide(asset.id, asset.name)
   const offset = stationLabelOffset(asset.id, asset.name)
   const fresh = freshness(asset.ageHours)
-  const outflow = asset.outflowCusecs ?? asset.dischargeCusecs
+  const flow = stationFlow(asset)
   const flowLine =
-    showFlow && outflow != null
-      ? `<span class="station-node-flow">${outflow.toLocaleString()} cusecs${
+    showFlow && flow
+      ? `<span class="station-node-flow">${flow.label} ${flow.cusecs.toLocaleString()} cusecs${
           classification
             ? ` · <span class="station-node-prob" style="color:${probabilityColor(classification.severity)}">${(classification.probability * 100).toFixed(0)}%</span>`
             : ''
@@ -867,7 +868,7 @@ export function FloodArrivalMap({
           const classification = floodClassifications?.[id]
           const ffdMarker = ffdMarkers?.find(m => m.asset_id === id)
           const fresh = freshness(asset.ageHours)
-          const outflow = asset.outflowCusecs ?? asset.dischargeCusecs
+          const flow = stationFlow(asset)
 
           return (
             <Marker
@@ -897,13 +898,13 @@ export function FloodArrivalMap({
                     <p className="text-sm font-bold m-0">{name}</p>
                     {type && <p className="text-[13px] text-ink-muted m-0">{type}{asset.river ? ` · ${asset.river}` : ''}</p>}
                   </div>
-                  {outflow != null && (
-                    <p className="text-[13px] m-0">Outflow: <span className="font-semibold">{outflow.toLocaleString()} cusecs</span></p>
+                  {flow && (
+                    <p className="text-[13px] m-0">{flow.label}: <span className="font-semibold">{flow.cusecs.toLocaleString()} cusecs</span></p>
                   )}
                   {asset.levelFt != null && (
                     <p className="text-[13px] m-0">Level: <span className="font-semibold">{asset.levelFt.toLocaleString()} ft</span></p>
                   )}
-                  {outflow == null && asset.levelFt == null && (
+                  {!flow && asset.levelFt == null && (
                     <p className="text-[13px] m-0 text-ink-muted">No official reading</p>
                   )}
                   <p className="text-[13px] m-0" style={{ color: fresh.color }}>

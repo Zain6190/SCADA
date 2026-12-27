@@ -78,8 +78,9 @@ export interface AssetReading {
   criticalFt: number | null
   levelFt: number | null
   dischargeCusecs: number | null
-  /** Official outflow (current_outflow), falling back to discharge. */
   outflowCusecs: number | null
+  /** The only flow IRSA reports at Kotri and Panjnad. */
+  inflowCusecs: number | null
   value: number | null
   unit: 'ft' | 'cusecs' | null
   observedAt: string | null
@@ -210,7 +211,6 @@ function riverFromNotes(notes?: string | null): string | null {
 function mapAssetReading(raw: any): AssetReading {
   const levelFt = raw.current_level_ft ?? null
   const dischargeCusecs = raw.current_discharge ?? null
-  const outflowCusecs = raw.current_outflow ?? dischargeCusecs
   const value = levelFt ?? dischargeCusecs
   const unit: AssetReading['unit'] = levelFt != null ? 'ft' : dischargeCusecs != null ? 'cusecs' : null
   return {
@@ -225,7 +225,8 @@ function mapAssetReading(raw: any): AssetReading {
     criticalFt: raw.critical_level_ft ?? null,
     levelFt,
     dischargeCusecs,
-    outflowCusecs,
+    outflowCusecs: raw.current_outflow ?? null,
+    inflowCusecs: raw.current_inflow ?? null,
     value,
     unit,
     observedAt: raw.last_observed_at ?? null,

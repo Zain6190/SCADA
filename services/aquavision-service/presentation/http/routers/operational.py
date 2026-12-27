@@ -232,6 +232,19 @@ def _build_alert_response(alert: WaterOperationalAlert, asset: WaterAsset = None
 
 # ─── ASSETS ─────────────────────────────────────────────────────────────────
 
+_SEVERITY_ORDER = ("INFO", "WARNING", "HIGH", "CRITICAL")
+
+
+def _open_alert_stats(rows) -> dict[int, tuple]:
+    """{asset_id: (open alerts, worst severity)} from (asset_id, severity, count)."""
+    stats: dict[int, tuple] = {}
+    for asset_id, severity, count in rows:
+        total, worst = stats.get(asset_id, (0, None))
+        rank = lambda s: _SEVERITY_ORDER.index(s) if s in _SEVERITY_ORDER else -1
+        stats[asset_id] = (total + count, severity if worst is None or rank(severity) > rank(worst) else worst)
+    return stats
+
+
 @router.get("/operational/assets", response_model=List[AssetResponse])
 def list_assets(
     asset_type: Optional[str] = None,
@@ -275,16 +288,16 @@ def list_assets(
         stat_rows = session.execute(
             select(
                 WaterOperationalAlert.asset_id,
+                WaterOperationalAlert.severity,
                 func.count(WaterOperationalAlert.id),
-                func.max(WaterOperationalAlert.severity),
             )
             .where(
                 WaterOperationalAlert.asset_id.in_(asset_ids),
-                WaterOperationalAlert.status.in_(["NEW", "ACKNOWLEDGED", "INVESTIGATING"]),
+                WaterOperationalAlert.status.in_(alert_workflow.OPEN_STATUSES),
             )
-            .group_by(WaterOperationalAlert.asset_id)
+            .group_by(WaterOperationalAlert.asset_id, WaterOperationalAlert.severity)
         ).all()
-        alert_stats_by_asset = {row[0]: (row[1] or 0, row[2]) for row in stat_rows}
+        alert_stats_by_asset = _open_alert_stats(stat_rows)
 
     flood_by_asset: dict[int, WaterOperationalAlert] = {}
     if asset_ids:
@@ -396,19 +409,18 @@ def get_asset(
         .limit(1)
     ).scalar_one_or_none()
 
-    alert_count = session.execute(
-        select(func.count(WaterOperationalAlert.id)).where(
-            WaterOperationalAlert.asset_id == asset.id,
-            WaterOperationalAlert.status.in_(["NEW", "ACKNOWLEDGED", "INVESTIGATING"]),
+    alert_count, highest = _open_alert_stats(session.execute(
+        select(
+            WaterOperationalAlert.asset_id,
+            WaterOperationalAlert.severity,
+            func.count(WaterOperationalAlert.id),
         )
-    ).scalar() or 0
-
-    highest = session.execute(
-        select(WaterOperationalAlert.severity).where(
+        .where(
             WaterOperationalAlert.asset_id == asset.id,
-            WaterOperationalAlert.status.in_(["NEW", "ACKNOWLEDGED", "INVESTIGATING"]),
-        ).order_by(WaterOperationalAlert.severity.desc()).limit(1)
-    ).scalar_one_or_none()
+            WaterOperationalAlert.status.in_(alert_workflow.OPEN_STATUSES),
+        )
+        .group_by(WaterOperationalAlert.asset_id, WaterOperationalAlert.severity)
+    ).all()).get(asset.id, (0, None))
 
     data_age = None
     if latest_obs and latest_obs.observed_at:

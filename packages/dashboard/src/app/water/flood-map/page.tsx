@@ -14,6 +14,7 @@ import { FloodArrivalMapDynamic } from '@/features/water/flood-arrival-map-dynam
 import { FloodMapSidebar } from '@/features/water/flood-map-sidebar'
 import { useFloodMapState } from '@/features/water/use-flood-map-state'
 import {
+  stationFlow,
   stationStatus,
   shortStationName,
   STATION_STATUS_LABEL,
@@ -61,7 +62,7 @@ function FloodMapContent() {
       level: stationStatus(asset, floodClassifications[asset.id]),
     }))
     const reporting = assets.filter(
-      (asset) => asset.value != null || asset.dischargeCusecs != null || asset.outflowCusecs != null,
+      (asset) => asset.levelFt != null || stationFlow(asset) != null,
     )
     const atWatchOrAbove = levels.filter(
       ({ level }) => STATION_STATUS_RANK[level] >= STATION_STATUS_RANK.watch,
@@ -121,7 +122,7 @@ function FloodMapContent() {
         <PageHeader
           title="Flood Arrival Map"
           sources={['irsa', 'ffd']}
-          description="The Indus corridor station by station — official outflow at every barrage and gauge. Click a station for downstream arrival, or a district for exposure. River lines are approximate."
+          description="The Indus corridor station by station — the official flow at every barrage and gauge. Click a station for downstream arrival, or a district for exposure. River lines are approximate."
           icon={<Map className="h-6 w-6" />}
           action={
             <div className="flex items-center gap-2">

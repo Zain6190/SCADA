@@ -257,7 +257,7 @@ export const STATION_STATUS_LABEL: Record<StationStatusLevel, string> = {
   watch: 'Watch',
   warning: 'Warning',
   critical: 'Critical',
-  'no-reading': 'No reading',
+  'no-reading': 'Not rated',
 }
 
 /** Worst-first rank for system-status rollups ('no-reading' ranks below normal). */
@@ -276,16 +276,23 @@ export interface StationReadingLike {
   criticalFt: number | null
   dischargeCusecs: number | null
   outflowCusecs?: number | null
+  inflowCusecs?: number | null
   value: number | null
+}
+
+/** The station's official flow: outflow, else river discharge, else inflow. */
+export function stationFlow(asset: StationReadingLike): { label: string; cusecs: number } | null {
+  if (asset.outflowCusecs != null) return { label: 'Outflow', cusecs: asset.outflowCusecs }
+  if (asset.dischargeCusecs != null) return { label: 'Discharge', cusecs: asset.dischargeCusecs }
+  if (asset.inflowCusecs != null) return { label: 'Inflow', cusecs: asset.inflowCusecs }
+  return null
 }
 
 export function stationStatus(
   asset: StationReadingLike,
   classification?: { severity: string } | null,
 ): StationStatusLevel {
-  const hasReading =
-    asset.value != null || asset.dischargeCusecs != null || asset.outflowCusecs != null
-  if (!hasReading) return 'no-reading'
+  if (asset.levelFt == null && !stationFlow(asset)) return 'no-reading'
 
   if (
     asset.levelFt != null &&

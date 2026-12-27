@@ -21,6 +21,7 @@ import {
 } from '@/features/water/hooks'
 import { sortBySeverity, regionNameById } from '@/features/water/mappers'
 import { isOpenAlert } from '@/lib/alerts'
+import { normalizeSeverity } from '@/lib/severity'
 import { fmtNumber, fmtDate, fmtMonth, fmtDateTime } from '@/lib/format'
 import { WaterMapDynamic } from '@/features/water/water-map-dynamic'
 import { useAuth } from '@/context/AuthContext'
@@ -37,7 +38,7 @@ export default function WaterOverviewPage() {
   const alertSummary = useAlertSummary().data
 
   const openAlerts = (alertsQuery.data ?? []).filter(isOpenAlert)
-  const topAlerts = sortBySeverity(openAlerts).slice(0, 5)
+  const topAlerts = sortBySeverity(openAlerts, (a) => normalizeSeverity(a.severity)).slice(0, 5)
   const latest = overview.data?.week_start_date
   const regionCount = overview.data?.regions_monitored
   const provisional = overview.data?.is_provisional
@@ -169,7 +170,7 @@ export default function WaterOverviewPage() {
               ) : topAlerts.length ? (
                 <div className="space-y-3">
                   {topAlerts.map((a) => (
-                    <div key={a.id} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas p-3">
+                    <div key={a.id} className="space-y-2 rounded-xl border border-line bg-canvas p-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-ink">{a.asset_name ? `${a.asset_name} · ` : ''}{a.alert_type}</p>
                         <p className="text-caption text-ink-subtle">

@@ -14,7 +14,7 @@ import { ReliabilityBadge } from '@/features/water/reliability-badge'
 import type {
   MLPrediction, OperationalAsset, V2AssetPrediction, V2AssetReliability,
 } from '@/features/water/types'
-import { FORECAST_METHOD } from '@/features/water/forecast-method'
+import { FORECAST_METHOD, todayFlow } from '@/features/water/forecast-method'
 import { fmtNumber } from '@/lib/format'
 import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import V2PredictionsTab from './v2-tab'
@@ -261,7 +261,7 @@ function ForecastTableTab() {
             <tbody>
               {stations.map(prediction => {
                 const asset = todayById.get(prediction.asset_id)
-                const today = asset?.current_discharge ?? asset?.current_outflow ?? null
+                const today = todayFlow(asset)
                 return (
                   <tr key={prediction.asset_id} className="border-b border-line last:border-0 hover:bg-surface-alt transition-colors">
                     <td className="px-4 py-2.5 font-medium text-ink">
@@ -293,7 +293,7 @@ function ForecastTableTab() {
           </table>
         </div>
         <p className="border-t border-line px-4 py-2.5 text-sm text-ink-subtle">
-          Today = latest official discharge (outflow where discharge is not reported).
+          Today = latest official reading of the flow being forecast: outflow at Tarbela and Mangla, river flow elsewhere.
           Every shown forecast is stored in the append-only ledger and scored when the day arrives —
           backtest and live ledger are kept apart under Predicted vs Actual.
         </p>

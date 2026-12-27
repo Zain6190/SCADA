@@ -1,3 +1,5 @@
+import type { OperationalAsset } from './types'
+
 /** What made a displayed forecast number, in plain words. */
 export const FORECAST_METHOD: Record<string, { label: string; hint: string }> = {
   persistence: {
@@ -23,4 +25,16 @@ export const GATE_EVIDENCE: Record<string, string> = {
   live: 'Checked on forecasts it really issued',
   replay: 'Checked by replaying the model on past days',
   none: 'Model not yet checked on official readings here',
+}
+
+/**
+ * Latest official reading of the same flow the forecast is for (backend:
+ * ml/targets.flow_baseline_cusecs). Reservoirs forecast their release; every
+ * other station forecasts river flow, which IRSA reports as inflow.
+ */
+export function todayFlow(asset?: OperationalAsset): number | null {
+  if (!asset) return null
+  const { current_discharge: discharge, current_inflow: inflow, current_outflow: outflow } = asset
+  const order = asset.asset_type === 'reservoir' ? [outflow, discharge, inflow] : [discharge, inflow, outflow]
+  return order.find((flow) => flow) ?? null
 }
