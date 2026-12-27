@@ -125,7 +125,7 @@ def download_irsa_pdf(target_date: date, archive: bool = True) -> tuple[bytes, s
 def auto_ingest_irsa(target_date: date = None) -> dict:
     """Download + parse + ingest IRSA PDF for a given date.
 
-    If target_date is None, uses yesterday (IRSA publishes next-day data).
+    If target_date is None, uses yesterday.
     Returns summary dict with fetch_status field.
     """
     if target_date is None:

@@ -6,16 +6,16 @@ from datetime import date
 from scheduler.main import missing_irsa_dates, pipeline_lock_key
 
 
-def test_missing_dates_oldest_first_excludes_today():
+def test_missing_dates_oldest_first_includes_today():
     today = date(2026, 12, 9)
     present = {date(2026, 12, 8), date(2026, 12, 6)}
     got = missing_irsa_dates(present, today, days=4)
-    assert got == [date(2026, 12, 5), date(2026, 12, 7)]
+    assert got == [date(2026, 12, 5), date(2026, 12, 7), date(2026, 12, 9)]
 
 
 def test_nothing_missing_when_all_present():
     today = date(2026, 12, 9)
-    present = {date(2026, 12, d) for d in range(1, 9)}
+    present = {date(2026, 12, d) for d in range(1, 10)}
     assert missing_irsa_dates(present, today, days=8) == []
 
 

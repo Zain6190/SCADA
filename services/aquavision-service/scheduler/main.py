@@ -72,10 +72,14 @@ IRSA_STALE_AFTER_DAYS = 3       # latest official IRSA date older than this => F
 
 
 def missing_irsa_dates(present: set, today: date, days: int = IRSA_CATCHUP_DAYS) -> list:
-    """Bulletin dates in [today-days, yesterday] with no official IRSA row, oldest first."""
+    """Bulletin dates in [today-days, today] with no official IRSA row, oldest first.
+
+    IRSA uploads a day's bulletin around 12:30-13:00 PKT that same day, and the
+    weekend's bulletins together on Monday.
+    """
     return [
         today - timedelta(days=offset)
-        for offset in range(days, 0, -1)
+        for offset in range(days, -1, -1)
         if (today - timedelta(days=offset)) not in present
     ]
 
@@ -800,6 +804,9 @@ if __name__ == "__main__":
 
     # IRSA catch-up + watchdog: daily 05:00 UTC (and once at startup)
     schedule.every().day.at("05:00").do(job_irsa_catchup)
+    # Same-day bulletin: 13:30 PKT, and 17:30 PKT for a late upload
+    schedule.every().day.at("08:30").do(job_irsa_catchup)
+    schedule.every().day.at("12:30").do(job_irsa_catchup)
 
     # Weather forecasts: every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
     schedule.every(6).hours.do(job_refresh_weather)
@@ -843,6 +850,11 @@ if __name__ == "__main__":
 
     logger.info("Storing today's forecasts...")
     job_issue_forecasts()
+
+    # The 6-hourly timer restarts with the process, so a laptop that runs an
+    # hour a day would never reach it.
+    logger.info("Checking for a new FFD bulletin...")
+    job_ingest_ffd()
 
     logger.info("Checking WAI pipeline freshness...")
     job_wai_catchup()
