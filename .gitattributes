@@ -1,0 +1,2 @@
+# A CRLF entrypoint.sh stops the Linux container from starting.
+*.sh text eol=lf

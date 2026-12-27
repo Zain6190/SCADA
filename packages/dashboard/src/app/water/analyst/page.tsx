@@ -17,6 +17,7 @@ import type {
   AssetWeeklySummary, ModelPerformance, OperationalAsset, V2LeadTimeForecast,
   V2AccuracyDetail,
 } from '@/features/water/types'
+import { FORECAST_METHOD } from '@/features/water/forecast-method'
 import { fmtNumber } from '@/lib/format'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
@@ -29,6 +30,7 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   residual_p90: { label: 'Residual ±p90', tone: 'info' },
   physics_band: { label: 'Physics band', tone: 'info' },
   persistence_band: { label: 'Persistence band', tone: 'info' },
+  blend_band: { label: 'Model band, shifted', tone: 'info' },
   r2_band: { label: 'Quality band', tone: 'warn' },
   pct_heuristic: { label: '±15% heuristic', tone: 'neutral' },
 }
@@ -230,14 +232,11 @@ function HorizonDropdown({
             {backtest && backtest.n > 0 && (
               <div className={`rounded-lg border px-3 py-2 text-xs ${lowConfidence ? 'border-warn/30 bg-warn-soft' : 'border-line bg-surface-alt'}`}>
                 <p className="font-semibold text-ink">
-                  {method === 'persistence'
-                    ? "Persistence (today's flow) beat upstream routing in the backtest"
-                    : method === 'physics_routing'
-                      ? 'Upstream routing beat persistence in the backtest'
-                      : 'Backtest on official readings'}
+                  {method ? `Method: ${FORECAST_METHOD[method]?.label ?? method}` : 'Backtest on official readings'}
                   {' · '}{backtest.n} forecast{backtest.n === 1 ? '' : 's'}
                   {backtest.last_scored ? ` · last scored ${backtest.last_scored.slice(0, 10)}` : ''}
                 </p>
+                {method && <p className="mt-0.5 text-ink-muted">{FORECAST_METHOD[method]?.hint}</p>}
                 <p className="mt-0.5 text-ink-muted">
                   Error {fmtNumber(backtest.mape_pct, 0)}% · MAE {fmtNumber(backtest.mae_cusecs * CUSEC_TO_CUMEC, 0)} m³/s ·{' '}
                   {Math.abs(backtest.bias_cusecs) < backtest.mae_cusecs * 0.25
@@ -282,10 +281,10 @@ function HorizonDropdown({
                 <p className="mt-1 text-[11px] text-ink-subtle">
                   CI [{discharge?.confidence_lower_m3s != null ? fmtNumber(discharge.confidence_lower_m3s, 0) : '—'}, {discharge?.confidence_upper_m3s != null ? fmtNumber(discharge.confidence_upper_m3s, 0) : '—'}] m³/s
                 </p>
-                {(ci || coverage != null) && (
+                {ci && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {ci && <Badge tone={ci.tone}>{ci.label}</Badge>}
-                    {coverage != null && (
+                    <Badge tone={ci.tone}>{ci.label}</Badge>
+                    {coverage != null && discharge?.ci_method === 'quantile_q10_q90' && (
                       <span className="text-[11px] text-ink-subtle">holdout cov {(coverage * 100).toFixed(0)}%</span>
                     )}
                   </div>
@@ -565,7 +564,7 @@ export default function AnalystWorkspacePage() {
         <PageHeader
           title="Analyst Workspace"
           sources={['irsa']}
-          description="3-, 7-, and 14-day forecasts from the trained model. Open a horizon for the full reading."
+          description="3-, 7-, and 14-day forecasts, each with the method that made it. Open a horizon for the full reading."
           icon={<BarChart3 className="h-6 w-6" />}
           action={
             <div className="flex flex-wrap items-center gap-2">
@@ -603,7 +602,6 @@ export default function AnalystWorkspacePage() {
               <p className="text-xs text-ink-subtle">
                 {selected.canonical_name}
                 {selected.province ? ` · ${selected.province}` : ''}
-                {prediction?.model_metadata.prediction_method ? ` · ${prediction.model_metadata.prediction_method}` : ''}
                 {prediction?.model_metadata.features_used != null ? ` · ${prediction.model_metadata.features_used} features` : ''}
               </p>
             )}

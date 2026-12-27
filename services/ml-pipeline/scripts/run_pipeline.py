@@ -68,9 +68,7 @@ from gee.credentials import credential_problem
 from gee.fetch_state import last_fetch, record_fetch
 
 ML_ROOT = Path(__file__).resolve().parent.parent
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 PIPELINE_NAME = "wai_weekly_pipeline"  # pipeline_runs.pipeline_type is varchar(20)
 CODE_VERSION = os.getenv("GEE_CODE_VERSION", "1.0.0")
 SOURCE_VERSION = os.getenv("GEE_SOURCE_VERSION", "GEE-CHIRPS/ERA5-JRC-2026.8")

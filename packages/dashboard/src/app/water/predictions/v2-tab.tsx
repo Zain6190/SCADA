@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import type {
   V2LeadTimeForecast, V2NationalOverview, V2ForecastChart,
 } from '@/features/water/types'
+import { FORECAST_METHOD, GATE_EVIDENCE } from '@/features/water/forecast-method'
 import {
   ResponsiveContainer, ComposedChart, Line, Area, XAxis, YAxis,
   Tooltip as RTooltip, CartesianGrid, Legend, ReferenceLine,
@@ -45,6 +46,7 @@ const CI_METHOD_LABELS: Record<string, { label: string; tone: 'emerald' | 'sky' 
   residual_p90: { label: 'Residual ±p90', tone: 'sky' },
   physics_band: { label: 'Physics band', tone: 'sky' },
   persistence_band: { label: 'Persistence band', tone: 'sky' },
+  blend_band: { label: 'Model band, shifted', tone: 'sky' },
   r2_band: { label: 'Quality band', tone: 'amber' },
   pct_heuristic: { label: '±15% heuristic', tone: 'neutral' },
 }
@@ -229,10 +231,7 @@ function AssetPredictionDetail({ assetId }: { assetId: number }) {
         <div>
           <h3 className="text-lg font-bold text-ink">{data.asset_name}</h3>
           <p className="text-xs text-ink-subtle">
-            Method: {data.model_metadata.prediction_method}
-            {data.model_metadata.features_used != null && (
-              <> | Features: {data.model_metadata.features_used}</>
-            )}
+            Each forecast names the method that made it.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -273,6 +272,8 @@ function AssetPredictionDetail({ assetId }: { assetId: number }) {
             label={LEAD_TIME_LABELS[key] ?? key}
             forecast={forecast}
             coverage={coverage?.[key.replace('_day', '')] ?? null}
+            method={data.model_metadata.method_by_lead?.[key.replace('_day', '')]}
+            evidence={data.model_metadata.gate_evidence?.[key.replace('_day', '')]}
           />
         ))}
       </div>
@@ -402,8 +403,15 @@ function ForecastChartCard({ chart }: { chart: V2ForecastChart }) {
 }
 
 function LeadTimeCard({
-  label, forecast, coverage,
-}: { label: string; forecast: V2LeadTimeForecast; coverage?: number | null }) {
+  label, forecast, coverage, method, evidence,
+}: {
+  label: string
+  forecast: V2LeadTimeForecast
+  coverage?: number | null
+  method?: string
+  evidence?: string
+}) {
+  const made = method ? FORECAST_METHOD[method] : undefined
   const discharge = forecast.discharge
   const stress = forecast.water_stress
   const flood = forecast.flood_risk
@@ -442,10 +450,18 @@ function LeadTimeCard({
           <div className="mt-1 text-[10px] text-ink-subtle">
             CI: [{discharge.confidence_lower_m3s?.toFixed(0) ?? '—'}, {discharge.confidence_upper_m3s?.toFixed(0) ?? '—'}] m³/s
           </div>
+          {made && (
+            <div className="mt-1.5">
+              <Badge tone={method === 'persistence' ? 'neutral' : 'emerald'}>Method: {made.label}</Badge>
+              <p className="mt-1 text-[11px] text-ink-muted">
+                {made.hint}{evidence ? ` ${GATE_EVIDENCE[evidence] ?? ''}.` : ''}
+              </p>
+            </div>
+          )}
           {ci && (
             <div className="mt-1.5 flex items-center gap-1.5">
               <Badge tone={ci.tone}>{ci.label}</Badge>
-              {coverage != null && (
+              {coverage != null && discharge.ci_method === 'quantile_q10_q90' && (
                 <span className="text-[10px] text-ink-subtle">
                   holdout cov {(coverage * 100).toFixed(0)}%
                 </span>

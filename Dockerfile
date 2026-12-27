@@ -29,6 +29,9 @@ COPY services/ml-pipeline/ /ml-pipeline/
 # Soft OT package — persist.py resolves Path(__file__).parents[3]/"ot-runtime" -> /ot-runtime
 COPY services/ot-runtime/ /ot-runtime/
 
+ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+
 EXPOSE 8100
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=120s \

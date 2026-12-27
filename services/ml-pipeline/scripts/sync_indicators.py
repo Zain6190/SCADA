@@ -40,9 +40,7 @@ from gee.fetch_state import last_fetch
 
 ML_ROOT = Path(__file__).resolve().parent.parent
 RAW_CSV = ML_ROOT / "Data" / "raw" / "region_features.csv"
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 SOURCE_VERSION = os.getenv("GEE_SOURCE_VERSION", "GEE-CHIRPS/ERA5-JRC-2026.8")
 MODEL_VERSION = os.getenv("GEE_WAI_VERSION", "composite-v1.0")
 

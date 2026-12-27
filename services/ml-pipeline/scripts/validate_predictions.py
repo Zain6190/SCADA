@@ -26,9 +26,7 @@ import pandas as pd
 from sqlalchemy import text
 
 ML_ROOT = Path(__file__).resolve().parent.parent
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 MODEL_VERSION = os.getenv("GEE_MODEL_VERSION") or None
 
 DB_ENGINE = None

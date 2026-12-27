@@ -32,9 +32,7 @@ from sqlalchemy import create_engine, text
 ML_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACT_DIR = ML_ROOT / "models" / "artifacts"
 RAW_CSV = ML_ROOT / "Data" / "raw" / "region_features.csv"
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 
 sys.path.insert(0, str(ML_ROOT))
 from wai_features import (  # noqa: E402

@@ -3,6 +3,7 @@
 # Liveness: Process is running
 # Readiness: Database and migrations are ready
 # Pipeline Health: Last pipeline runs and scheduler status (admin only)
+import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
@@ -17,7 +18,7 @@ router = APIRouter(tags=["Health"])
 @router.get("/health/live")
 def liveness():
     """Liveness probe - checks only that the process is running."""
-    return {"status": "alive"}
+    return {"status": "alive", "commit": os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_SHA") or "unknown"}
 
 
 @router.get("/health/ready")

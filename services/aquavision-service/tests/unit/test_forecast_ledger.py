@@ -31,6 +31,8 @@ def scored(n=1, predicted=100.0, actual=80.0, baseline=90.0, **kw):
     ("quantile_q10_q90", "outflow", "xgboost", "outflow", 5000.0),
     ("quantile_q10_q90", "discharge", "xgboost", "flow", 21700.0),
     ("pct_heuristic", None, "persistence", "flow", 21700.0),
+    ("persistence_band", "outflow", "persistence", "outflow", 5000.0),
+    ("blend_band", "outflow", "blend", "outflow", 5000.0),
 ])
 def test_row_names_the_method_that_made_the_number(ci, ml_target, method, field, baseline):
     row = fl._ledger_row(1, 3, shown(ci=ci), OBS, ml_target, TODAY)

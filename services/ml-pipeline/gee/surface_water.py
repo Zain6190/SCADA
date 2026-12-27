@@ -34,9 +34,7 @@ from gee.fetch_state import atomic_write
 # Configuration
 # ---------------------------------------------------------------------------
 PROJECT = project()
-DB_URL = os.getenv(
-    "DATABASE_URL", "postgresql+psycopg2://postgres:1234@localhost:5433/ibcp_scada"
-)
+DB_URL = os.environ["DATABASE_URL"]
 _PSYCOPG2_DSN = DB_URL.replace("postgresql+psycopg2://", "postgresql://")
 
 # Water detection threshold

@@ -769,8 +769,9 @@ export interface V2AssetPrediction {
     // null for physics assets / models without quantile intervals
     ci_coverage_80?: Record<string, number> | null
     accuracy_detail?: Record<string, V2AccuracyDetail> | null
-    /** Skill gate choice per horizon: 'persistence' | 'physics_routing' */
+    /** Skill gate choice per horizon, keys of FORECAST_METHOD */
     method_by_lead?: Record<string, string> | null
+    gate_evidence?: Record<string, string> | null
   }
 }
 
