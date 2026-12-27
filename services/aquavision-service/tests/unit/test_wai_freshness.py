@@ -270,3 +270,50 @@ def test_deploy_files_keep_key_and_csv_out_of_the_image():
     compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
     assert ":/run/secrets/gee:ro" in compose
     assert "- ./services/ml-pipeline/Data:/ml-pipeline/Data\n" in compose
+
+
+def _drop(times):
+    """An OperationalError for the first `times` calls, then success."""
+    from sqlalchemy.exc import OperationalError
+    left = [times]
+
+    def call(*a, **k):
+        if left[0]:
+            left[0] -= 1
+            raise OperationalError("x", {}, Exception("could not translate host name"))
+        return "written"
+    return call
+
+
+def test_one_lost_connection_does_not_throw_the_run_away(monkeypatch):
+    monkeypatch.setattr(rp, "wait_for_db", lambda *a: True)
+    assert rp.survives_drops(_drop(1))() == "written"
+
+
+def test_a_database_that_stays_down_still_fails(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+    monkeypatch.setattr(rp, "wait_for_db", lambda *a: False)
+    with pytest.raises(OperationalError):
+        rp.survives_drops(_drop(1))()
+
+
+@pytest.mark.parametrize("message, tries, status", [
+    ("could not translate host name", 2, "SUCCESS"),   # network: try again
+    ("Failed to resolve 'oauth2.googleapis.com'", 2, "SUCCESS"),
+    ("KeyError: rainfall_mm", 1, "FAILED"),            # real bug: do not
+])
+def test_only_a_network_loss_repeats_a_stage(monkeypatch, tmp_path, message, tries, status):
+    ran = []
+
+    def fake(cmd, stdout, **k):
+        ran.append(cmd)
+        if len(ran) == 1:
+            stdout.write(message)
+        return SimpleNamespace(returncode=1 if len(ran) == 1 else 0)
+
+    monkeypatch.setattr(rp, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(rp.subprocess, "run", fake)
+    monkeypatch.setattr(rp, "wait_for_db", lambda *a: True)
+    monkeypatch.setattr(rp, "record_stage", lambda *a: None)
+    got = rp.run_stage(1, "RUN-T", "sync_indicators")
+    assert (len(ran), got["status"]) == (tries, status)
