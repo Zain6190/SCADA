@@ -644,6 +644,15 @@ def train_flood_classifiers():
 # ─── Model Performance Endpoint ────────────────────────────────────────────
 
 
+def _feature_importance(raw) -> dict:
+    """{feature: weight}. Classifier metadata stores [[feature, weight], ...]."""
+    try:
+        items = dict(raw or {}).items()
+    except (TypeError, ValueError):
+        return {}
+    return {k: v for k, v in items if isinstance(v, (int, float)) and abs(v) < float("inf")}
+
+
 class ModelPerformance(BaseModel):
     asset_id: int
     asset_name: str
@@ -747,9 +756,7 @@ def get_model_performance():
         status = _resolve_model_status(
             exact_status, by_asset_status, model_type, asset_id, horizon, fallback
         )
-        fi = item.get("feature_importance") or item.get("top_features") or {}
-        if isinstance(fi, dict):
-            fi = {k: v for k, v in fi.items() if isinstance(v, (int, float)) and v == v and v not in (float("inf"), float("-inf"))}
+        fi = _feature_importance(item.get("feature_importance") or item.get("top_features"))
         return ModelPerformance(
             asset_id=asset_id,
             asset_name=item.get("asset_name") or f"Asset {asset_id}",

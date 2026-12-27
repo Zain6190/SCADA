@@ -19,13 +19,13 @@ import {
   LineChart, Line,
 } from 'recharts'
 import { waterApi } from '@/features/water/api'
-import { useWaiThresholds } from '@/features/water/hooks'
+import { useSurfaceWater, useWaiThresholds } from '@/features/water/hooks'
 import type {
   AssetWeeklySummary, WaterIndicator, WaterPrediction, Region,
   WaiCheckStatus, WaiCrossCheckStatus, WaiTodayResponse, WaiThresholdsResponse,
   WaiValidationResponse, WaiVerdict,
 } from '@/features/water/types'
-import { fmtNumber } from '@/lib/format'
+import { fmtDate, fmtNumber, fmtPct } from '@/lib/format'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
 const REFRESH_MS = REFRESH_INTERVAL
@@ -311,15 +311,19 @@ function ObservedInputsRow({ rows }: { rows: WaterIndicator[] }) {
       ? { avg: vals.reduce((a, b) => a + Number(b), 0) / vals.length, n: vals.length }
       : null
   }
-  const surface = avgOf(r => r.surface_water_change_pct)
+  // National total against the prior week. A mean of regional percentages is
+  // dominated by regions with almost no water (it read +320 %).
+  const surface = useSurfaceWater().data
   const rain = avgOf(r => r.rainfall_mm_30day)
   const et = avgOf(r => r.et_mm_8day)
 
   const items = [
     {
       label: 'Surface water change',
-      value: surface ? `${surface.avg > 0 ? '+' : ''}${surface.avg.toFixed(1)}%` : null,
-      detail: surface ? `avg of ${surface.n} of ${rows.length} regions · Sentinel-2` : 'not reported this period',
+      value: surface?.surface_water_change_pct != null ? fmtPct(surface.surface_water_change_pct) : null,
+      detail: surface?.surface_water_change_pct != null
+        ? `national total vs prior week · week of ${fmtDate(surface.latest_week)}`
+        : 'not reported this period',
     },
     {
       label: 'Rainfall, last 30 days',
