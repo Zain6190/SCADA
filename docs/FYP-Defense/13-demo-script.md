@@ -1,7 +1,6 @@
 # 13. Demo script (10 minute)
 
-Pages aur gate wala qadam (3) 28 December 2026 ko live app par chala kar dekhe gaye. Sailab wala
-qadam (4) `fix/ot-inflow-surge` ke live hone ke baad hi chalega. Jo line **"..."** mein hai woh
+Gate (3) aur sailab (4) ke qadam 28 December 2026 ko live app par chala kar dekhe gaye. Jo line **"..."** mein hai woh
 examiner ko bolni hai. Numbers us din ke hain; demo ke din screen wala number bolein.
 
 ## Demo se 30 minute pehle
@@ -22,8 +21,8 @@ examiner ko bolni hai. Numbers us din ke hain; demo ke din screen wala number bo
 
 ### 1. Overview (1 minute)
 - System status, mean WAI, open alerts, "Data as of".
-- "The badges show how old each source is. IRSA publishes late, and FFD has no flood bulletins in
-  winter, so the system says DELAYED or STALE instead of hiding it."
+- "The badges show how old each source is. IRSA posts nothing on weekends and holidays, and FFD's
+  last bulletin was 15 October, so the system says DELAYED or STALE instead of hiding it."
 
 ### 2. Predictions → Forecasts (2 minute)
 - Ek row Tarbela ki, ek kisi barrage ki.
@@ -51,7 +50,8 @@ bache, us se zyada nikal nahi sakta. Examiner pooche to yehi jawab hai, aur yeh 
 ### 4. Soft OT: sailab aur map (2 minute)
 Station **RTU-NOWSHERA** (Kabul).
 1. **Inflow surge** do dafa. Har click +80,000 cusecs, yani taqreeban 172,000. Khatre ki had 150,000 hai.
-2. **Flood Map**: Nowshera, Peshawar aur Mardan rang badalte hain, "Soft OT scenario" ka label aata hai.
+2. **Flood Map**: side list mein **Peshawar** aata hai. Us par click karein, map wahan zoom ho jata hai.
+   "Soft OT scenario" ka label bhi aata hai.
 3. "This is a what-if. The label says scenario, and none of it enters the forecasts or the WAI."
 4. Station par wapas ja kar **Clear scenario**, ek tick.
 
@@ -69,7 +69,7 @@ Station **RTU-NOWSHERA** (Kabul).
 | Zyada tar jagah "No change" kyun? | "In winter the flow barely changes, so 'no change' is hard to beat. Showing a worse model as AI would be dishonest." |
 | XGBoost kahan jeeta? | "Tarbela at 3 days, Kabul at 3 and 7 days, on official days since 22 July 2026." |
 | American data? | "Not used in any number on screen." |
-| Data purana kyun hai? | "IRSA posts its PDF two to three days late. The page shows the report date and the last fetch." |
+| Data purana kyun hai? | "IRSA posts each day's PDF around 1 pm on working days; weekend files come together on Monday. The page shows the report date and the last fetch." |
 
 ## Agar kuch kharab ho
 

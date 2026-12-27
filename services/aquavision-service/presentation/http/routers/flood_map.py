@@ -184,6 +184,14 @@ def load_flood_territory(session: Session) -> dict:
     return _attach_ages(payload, ages)
 
 
+def _scenario_alert(props: dict) -> dict:
+    """Sidebar entry for a district that only a Soft OT scenario puts at risk."""
+    keys = ("district", "province", "flood_probability", "population_exposed", "bridges", "hospitals",
+            "recommendation", "source_asset_id", "source_asset_name", "inside")
+    return {k: props.get(k) for k in keys} | {
+        "severity": props["flood_severity"], "inside_count": len(props.get("inside") or [])}
+
+
 def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> dict:
     """Scenario discharges repaint the district. Track mode keeps the official classification."""
     try:
@@ -201,6 +209,7 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
         devices = {d.asset_id: d.id for d in session.execute(select(WaterOtDevice)).scalars().all()}
     except Exception:
         devices = {}
+    listed = {alert.get("district") for alert in payload.get("alerts") or []}
     for feature in payload.get("features") or []:
         props = feature.get("properties") or {}
         row = by_asset.get(props.get("source_asset_id"))
@@ -234,6 +243,8 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
         props["flood_severity"] = severity
         props["recommendation"] = recommendation
         props["alert"] = severity in {"MODERATE", "HIGH", "EXTREME", "CRITICAL"}
+        if props["alert"] and props.get("district") not in listed:
+            payload.setdefault("alerts", []).insert(0, _scenario_alert(props))
     for alert in payload.get("alerts") or []:
         row = by_asset.get(alert.get("source_asset_id"))
         if row and row.get("mode") == "SCENARIO":
