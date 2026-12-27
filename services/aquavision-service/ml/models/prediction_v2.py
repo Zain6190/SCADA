@@ -48,7 +48,7 @@ FLOOD_RISK_CATEGORIES = {
     (0, 30): "No Risk",
 }
 
-# Minimum prediction_errors rows before a horizon is considered validated
+# Minimum scored forecasts before a horizon is considered validated
 ACCURACY_MIN_SAMPLES = 5
 
 # Assets whose discharge path is upstream physics routing (not the ML target)
@@ -377,8 +377,9 @@ class AquaVisionPredictionModel:
         # Get upstream discharge for physics routing
         upstream_discharge = self._get_upstream_discharge(asset_id)
 
-        # Real accuracy from prediction_errors (holdout seed + daily scorer)
-        accuracy_by_lead = self._get_accuracy_by_lead(asset_id)
+        # Live track record; the skill gate below supplies it for routed assets
+        live = {} if asset_id in PHYSICS_ASSETS else self._get_live_scores(asset_id)
+        accuracy_by_lead = self._get_accuracy_by_lead(live)
         validation_by_lead = self._get_validation_by_lead(asset_id, lead_times)
 
         # Skill gate (physics assets): routing must beat persistence in a
@@ -453,7 +454,7 @@ class AquaVisionPredictionModel:
             # be read correctly: MAE / bias in cusecs (bias > 0 = over-predicts).
             "accuracy_detail": (
                 {str(lt): g["stats"] for lt, g in gate.items() if g["stats"].get("n")}
-                or self._get_accuracy_detail(asset_id)
+                or self._get_accuracy_detail(live)
             ),
         }
 
@@ -499,78 +500,47 @@ class AquaVisionPredictionModel:
             by_lead.setdefault(horizon, status)
         return {lt: by_lead.get(lt, "UNREGISTERED") for lt in lead_times}
 
-    def _get_accuracy_by_lead(self, asset_id: int) -> Dict[int, Optional[float]]:
-        """Accuracy 0-1 per lead time from prediction_errors (REAL, n>=ACCURACY_MIN_SAMPLES).
-
-        accuracy = max(0, 1 - MAPE/100). Horizons with fewer samples return None
-        so the UI shows "Not validated" instead of a fake score.
-        """
+    def _get_live_scores(self, asset_id: int) -> Dict[int, dict]:
+        """Live track record per lead time: the ledger once it has enough scored
+        forecasts, until then the daily log of the same XGBoost model. Backtest
+        rows are never used."""
         if self.session is None:
             return {}
-
-        from sqlalchemy import text as sql_text
-
+        from ml.forecast_ledger import summarise, verify
+        out: Dict[int, dict] = {}
         try:
-                rows = self.session.execute(
-                    sql_text("""
-                    SELECT horizon, COUNT(*) AS n, AVG(error_pct) AS mape
-                    FROM aquavision.prediction_errors
-                    WHERE asset_id = :aid
-                      AND data_origin = 'REAL'
-                      AND model_version NOT LIKE 'flood_classifier%'
-                      AND horizon IN (3, 7, 14)
-                    GROUP BY horizon
-                """),
-                    {"aid": asset_id},
-                ).mappings().all()
+            for series in ("dashboard", "xgboost"):
+                for s in summarise(verify(self.session, series, asset_id)):
+                    if s["scored"] and out.get(s["horizon"], {}).get("scored", 0) < ACCURACY_MIN_SAMPLES:
+                        out[s["horizon"]] = s
         except Exception as e:
-            logger.debug("prediction_errors unavailable for asset %s: %s", asset_id, e)
+            logger.warning("Live scores unavailable for asset %s: %s", asset_id, e)
+            self.session.rollback()
             return {}
-
-        out: Dict[int, Optional[float]] = {}
-        for row in rows:
-            n = int(row["n"] or 0)
-            if n < ACCURACY_MIN_SAMPLES:
-                out[int(row["horizon"])] = None
-                continue
-            mape = float(row["mape"] or 0.0)
-            out[int(row["horizon"])] = max(0.0, min(1.0, 1.0 - mape / 100.0))
         return out
 
-    def _get_accuracy_detail(self, asset_id: int) -> Dict[str, Dict[str, float]]:
-        """Per-horizon backtest stats from prediction_errors (same filter as
-        _get_accuracy_by_lead): n, MAPE %, MAE and mean signed error (bias),
-        both in cusecs. Empty when nothing has been scored."""
-        if self.session is None:
-            return {}
-        from sqlalchemy import text as sql_text
-        try:
-            rows = self.session.execute(
-                sql_text("""
-                    SELECT horizon, COUNT(*) AS n, AVG(error_pct) AS mape,
-                           AVG(ABS(error)) AS mae, AVG(error) AS bias,
-                           MAX(target_date) AS last_target
-                    FROM aquavision.prediction_errors
-                    WHERE asset_id = :aid
-                      AND data_origin = 'REAL'
-                      AND model_version NOT LIKE 'flood_classifier%'
-                      AND horizon IN (3, 7, 14)
-                    GROUP BY horizon
-                """),
-                {"aid": asset_id},
-            ).mappings().all()
-        except Exception as e:
-            logger.debug("prediction_errors detail unavailable for asset %s: %s", asset_id, e)
-            return {}
+    def _get_accuracy_by_lead(self, live: Dict[int, dict]) -> Dict[int, Optional[float]]:
+        """Accuracy 0-1 per lead time, max(0, 1 - MAPE/100).
+
+        Too few scored forecasts give None, so the UI says "Not validated".
+        """
         return {
-            str(int(r["horizon"])): {
-                "n": int(r["n"] or 0),
-                "mape_pct": round(float(r["mape"] or 0.0), 1),
-                "mae_cusecs": round(float(r["mae"] or 0.0)),
-                "bias_cusecs": round(float(r["bias"] or 0.0)),
-                "last_scored": str(r["last_target"]) if r["last_target"] is not None else None,
+            h: max(0.0, 1.0 - s["mape_pct"] / 100.0)
+            if s["scored"] >= ACCURACY_MIN_SAMPLES and s["mape_pct"] is not None else None
+            for h, s in live.items()
+        }
+
+    def _get_accuracy_detail(self, live: Dict[int, dict]) -> Dict[str, Dict[str, float]]:
+        """n, MAPE %, MAE and bias (cusecs) per lead time."""
+        return {
+            str(h): {
+                "n": s["scored"],
+                "mape_pct": round(s["mape_pct"] or 0.0, 1),
+                "mae_cusecs": round(s["mae_cusecs"] or 0.0),
+                "bias_cusecs": round(s["bias_cusecs"] or 0.0),
+                "last_scored": str(s["last_scored"]),
             }
-            for r in rows
+            for h, s in live.items()
         }
 
     def _get_current_observation(self, asset_id: int) -> Optional[Dict]:
@@ -1150,7 +1120,7 @@ class AquaVisionPredictionModel:
             normal_precip_mm=30.0 * (lead_time / 7),
         )
 
-        # Real accuracy from prediction_errors for this lead time (None until validated)
+        # Accuracy for this lead time (None until validated)
         return LeadTimeForecast(
             lead_time_days=lead_time,
             water_stress=water_stress,

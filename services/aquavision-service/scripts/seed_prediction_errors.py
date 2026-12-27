@@ -2,8 +2,8 @@
 
 Trains FloodPredictor on the first 80% of REAL observations and scores the
 final 20% (prediction vs actual at each horizon). Writes one
-prediction_errors row per holdout sample so the accuracy API has real
-numbers immediately — without waiting for live forecasts to expire.
+prediction_errors row per holdout sample, marked BACKTEST. These rows never
+count as live accuracy; that comes from ml.forecast_ledger only.
 
 Usage (from services/aquavision-service):
     python -m scripts.seed_prediction_errors
@@ -119,7 +119,7 @@ def seed_asset_horizon(session, asset_id: int, horizon: int) -> dict:
                      horizon, predicted_value, actual_value, error, error_pct, data_origin)
                 VALUES
                     (:asset_id, :model_version, :prediction_date, :target_date,
-                     :horizon, :predicted_value, :actual_value, :error, :error_pct, 'REAL')
+                     :horizon, :predicted_value, :actual_value, :error, :error_pct, 'BACKTEST')
                 """
             ),
             {

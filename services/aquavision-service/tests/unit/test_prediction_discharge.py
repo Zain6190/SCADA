@@ -6,7 +6,6 @@ Covers:
 - prediction_v2._get_ml_predictions (outflow branch; level models excluded)
 - prediction_v2._get_prediction_method provenance labels
 - flow_baseline_cusecs target-aware ordering
-- compute_accuracy outflow matching
 """
 from __future__ import annotations
 
@@ -241,94 +240,6 @@ class TestGetMlPredictions:
         assert model._get_prediction_method(5) == "physics_routing"
         assert model._get_prediction_method(3) in ("physics_routing",) or \
                model._get_prediction_method(3).startswith(("physics", "ml_"))
-
-
-# ─── compute_accuracy outflow matching ──────────────────────────────────────
-
-class _FakeResult:
-    def __init__(self, rows=None, one=None, scalar=None):
-        self._rows = rows or []
-        self._one = one
-        self._scalar = scalar
-
-    class _Mappings:
-        def __init__(self, rows, one):
-            self._rows = rows
-            self._one = one
-
-        def all(self):
-            return self._rows
-
-        def first(self):
-            return self._one
-
-        def one(self):
-            return self._one
-
-    def mappings(self):
-        return _FakeResult._Mappings(self._rows, self._one)
-
-    def scalar(self):
-        return self._scalar
-
-
-class TestComputeAccuracyOutflow:
-    def _run(self, monkeypatch, pred_row, actual_row):
-        from scripts.compute_accuracy import compute_accuracy
-
-        session = MagicMock()
-        calls = {"n": 0}
-
-        def _execute(query, params=None):
-            sql = str(query)
-            calls["n"] += 1
-            if "water_asset_forecasts" in sql:
-                return _FakeResult(rows=[pred_row])
-            if "water_observations" in sql:
-                return _FakeResult(one=actual_row)
-            return _FakeResult()  # INSERT
-
-        session.execute.side_effect = _execute
-        return compute_accuracy(session, dry_run=False), calls
-
-    def test_outflow_forecast_scores_against_outflow_actual(self, monkeypatch):
-        now = datetime.now(timezone.utc)
-        pred = {
-            "id": 1, "asset_id": 1,
-            "generated_at": now - timedelta(days=7),
-            "target_time": now - timedelta(hours=1),
-            "predicted_level_ft": None, "predicted_inflow": None,
-            "predicted_outflow": 45000.0, "predicted_discharge": None,
-            "model_version": "xgb_1_7d",
-        }
-        actual = {
-            "water_level_ft": None, "inflow_cusecs": 50000.0,
-            "outflow_cusecs": 45000.0, "discharge_cusecs": None,
-            "observed_at": now, "data_origin": "REAL",
-        }
-        results, _ = self._run(monkeypatch, pred, actual)
-        assert results["matched"] == 1
-        assert results["skipped"] == 0
-
-    def test_mismatched_fields_skip(self, monkeypatch):
-        """Forecast has outflow but observation has no outflow → honest skip."""
-        now = datetime.now(timezone.utc)
-        pred = {
-            "id": 2, "asset_id": 1,
-            "generated_at": now - timedelta(days=7),
-            "target_time": now - timedelta(hours=1),
-            "predicted_level_ft": None, "predicted_inflow": None,
-            "predicted_outflow": 45000.0, "predicted_discharge": None,
-            "model_version": "xgb_1_7d",
-        }
-        actual = {
-            "water_level_ft": 1500.0, "inflow_cusecs": None,
-            "outflow_cusecs": None, "discharge_cusecs": None,
-            "observed_at": now, "data_origin": "REAL",
-        }
-        results, _ = self._run(monkeypatch, pred, actual)
-        assert results["matched"] == 0
-        assert results["skipped"] == 1
 
 
 # ─── seed target detection ──────────────────────────────────────────────────

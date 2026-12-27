@@ -4,14 +4,15 @@
 # GET  /water/v2/predict/{asset_id}/{lead}   - Single lead prediction
 # GET  /water/v2/national-overview            - NDMA dashboard view
 # GET  /water/v2/asset/{asset_id}/forecast    - Chart data for frontend
+# GET  /water/v2/verification                 - Predicted vs actual, live forecasts
 
 import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from datetime import datetime
-from typing import Dict, List, Optional
+from datetime import date, datetime
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -563,6 +564,7 @@ def get_forecast_chart_data(
 
 @router.get("/v2/reliability", response_model=ReliabilityResponse)
 def get_reliability(
+    series: Literal["dashboard", "xgboost"] = "dashboard",
     session: Session = Depends(get_session),
 ):
     """Per-asset forecast reliability for the UI badges.
@@ -575,5 +577,59 @@ def get_reliability(
 
     return ReliabilityResponse(
         timestamp=datetime.utcnow().isoformat(),
-        assets=fetch_reliability(session),
+        assets=fetch_reliability(session, series),
+    )
+
+
+class VerifiedForecast(BaseModel):
+    asset_id: int
+    horizon: int
+    issued_on: date
+    target_date: date
+    method: str
+    model_version: str
+    predicted: float
+    lower: Optional[float] = None
+    upper: Optional[float] = None
+    baseline: Optional[float] = None
+    actual: Optional[float] = None
+    error: Optional[float] = None
+    status: str  # SCORED | PENDING | AWAITING_READING
+
+
+class VerificationSummary(BaseModel):
+    asset_id: int
+    asset_name: str
+    horizon: int
+    scored: int
+    pending: int
+    awaiting: int
+    mae_cusecs: Optional[float] = None
+    baseline_mae_cusecs: Optional[float] = None
+    bias_cusecs: Optional[float] = None
+    mape_pct: Optional[float] = None
+    band_hit_rate: Optional[float] = None
+    verdict: str  # BETTER | SAME | WORSE than persistence | TOO_FEW
+    last_scored: Optional[date] = None
+
+
+class VerificationResponse(BaseModel):
+    series: str
+    min_for_verdict: int
+    summary: List[VerificationSummary]
+    forecasts: List[VerifiedForecast]
+
+
+@router.get("/v2/verification", response_model=VerificationResponse)
+def get_verification(
+    series: Literal["dashboard", "xgboost"] = "dashboard",
+    days: int = Query(120, ge=7, le=400),
+    session: Session = Depends(get_session),
+):
+    """Predicted vs actual for every stored forecast, with persistence beside it."""
+    from ml.forecast_ledger import MIN_FOR_VERDICT, summarise, verify
+
+    rows = verify(session, series, days=days)
+    return VerificationResponse(
+        series=series, min_for_verdict=MIN_FOR_VERDICT, summary=summarise(rows), forecasts=rows,
     )

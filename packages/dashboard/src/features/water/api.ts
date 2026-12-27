@@ -35,6 +35,8 @@ import type {
   V2NationalOverview,
   V2ForecastChart,
   V2Reliability,
+  ForecastSeries,
+  Verification,
   AlertQueue,
   TimelineItem,
   EscalationsBoard,
@@ -337,8 +339,13 @@ export const waterApi = {
     return data
   },
 
-  getV2Reliability: async (): Promise<V2Reliability> => {
-    const { data } = await waterClient.get('/v2/reliability')
+  getV2Reliability: async (series: ForecastSeries = 'dashboard'): Promise<V2Reliability> => {
+    const { data } = await waterClient.get('/v2/reliability', { params: { series } })
+    return data
+  },
+
+  getVerification: async (series: ForecastSeries): Promise<Verification> => {
+    const { data } = await waterClient.get('/v2/verification', { params: { series } })
     return data
   },
 

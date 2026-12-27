@@ -28,9 +28,6 @@ class DemoSummaryRepository:
                      WHERE is_active) AS active_assets,
                     (SELECT count(*)
                      FROM aquavision.model_versions) AS model_versions,
-                    (SELECT count(*)
-                     FROM aquavision.prediction_errors
-                     WHERE data_origin = 'REAL') AS scored_predictions,
                     (SELECT min(target_week_start_date)
                      FROM aquavision.water_predictions_weekly) AS forecast_period_start,
                     (SELECT max(target_week_start_date)
@@ -92,4 +89,7 @@ class DemoSummaryRepository:
                 """
             )
         ).mappings().one()
-        return dict(row)
+        from ml.forecast_ledger import SCORED, SERIES, verify
+
+        scored = sum(r["status"] == SCORED for s in SERIES for r in verify(self._db, s))
+        return {**row, "scored_predictions": scored}

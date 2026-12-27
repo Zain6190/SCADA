@@ -826,6 +826,48 @@ export interface V2Reliability {
   assets: Record<string, V2AssetReliability>
 }
 
+// ─── Predicted vs actual ───────────────────────────────────────────────────
+export type ForecastSeries = 'dashboard' | 'xgboost'
+
+export interface VerificationSummary {
+  asset_id: number
+  asset_name: string
+  horizon: number
+  scored: number
+  pending: number
+  awaiting: number
+  mae_cusecs: number | null
+  baseline_mae_cusecs: number | null
+  bias_cusecs: number | null
+  mape_pct: number | null
+  band_hit_rate: number | null
+  verdict: 'BETTER' | 'SAME' | 'WORSE' | 'TOO_FEW'
+  last_scored: string | null
+}
+
+export interface VerifiedForecast {
+  asset_id: number
+  horizon: number
+  issued_on: string
+  target_date: string
+  method: string
+  model_version: string
+  predicted: number
+  lower: number | null
+  upper: number | null
+  baseline: number | null
+  actual: number | null
+  error: number | null
+  status: 'SCORED' | 'PENDING' | 'AWAITING_READING'
+}
+
+export interface Verification {
+  series: ForecastSeries
+  min_for_verdict: number
+  summary: VerificationSummary[]
+  forecasts: VerifiedForecast[]
+}
+
 // ─── Alert workflow (instructions, queue, timeline, KPIs) ──────────────────
 export interface WorkflowInstruction {
   id: number
