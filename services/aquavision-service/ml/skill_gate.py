@@ -1,4 +1,4 @@
-"""Skill gate for physics-routed assets: a forecast must beat persistence.
+"""Skill gate: a forecast must beat persistence before the dashboard shows it.
 
 Persistence ("flow in h days = today's flow") is the standard hydrology
 baseline. A walk-forward backtest on official IRSA data (Jul-Dec 2026, 588
@@ -12,13 +12,18 @@ recent window and picks routing only if its MAPE is lower on enough samples;
 otherwise persistence. The winner's backtest also supplies the confidence and
 error stats shown in the UI, so confidence describes the method actually
 displayed (it previously came from an unrelated XGBoost holdout).
+
+Tarbela, Mangla, Kabul and Chenab have no routing; their rival is the XGBoost
+model, alone or averaged with today's flow ("blend"). See `evaluate_model`.
 """
 from __future__ import annotations
 
+import json
 import logging
 import statistics
 import threading
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
@@ -40,6 +45,14 @@ MIN_SAMPLES = 8
 
 METHOD_ROUTING = "physics_routing"
 METHOD_PERSISTENCE = "persistence"
+METHOD_MODEL = "xgboost"
+METHOD_BLEND = "blend"
+
+# Assets whose forecast comes from the XGBoost model.
+MODEL_ASSETS = (1, 2, 9, 10)
+MODEL_MIN_SAMPLES = 14   # same bar as forecast_ledger.MIN_FOR_VERDICT
+MODEL_MIN_GAIN = 0.05    # at least 5 % smaller mean error than persistence
+REPLAY_FILE = Path(__file__).resolve().parent / "artifacts" / "gate_replay.json"
 
 
 def route_projection(upstream_cusecs: float, trend_pct: Optional[float], lead_time: int) -> float:
@@ -213,3 +226,130 @@ def evaluate(session, asset_id: int, horizons: Sequence[int] = (3, 7, 14)) -> Di
             _cache.clear()
         _cache[key] = result
     return result
+
+
+# ── Model assets: XGBoost or blend against persistence ────────────────────
+
+def choose_model_method(pairs: Sequence[tuple]) -> str:
+    """pairs: (model, no_change, actual), oldest first.
+
+    The model or the blend must cut the mean error by MODEL_MIN_GAIN and also be
+    ahead in both halves of the period, so one flood wave cannot decide it.
+    """
+    if len(pairs) < MODEL_MIN_SAMPLES:
+        return METHOD_PERSISTENCE
+
+    def mae(method, part):
+        return sum(abs(blend_value(method, m, b) - a) for m, b, a in part) / len(part)
+
+    half = len(pairs) // 2
+    best, best_error = METHOD_PERSISTENCE, mae(METHOD_PERSISTENCE, pairs) * (1 - MODEL_MIN_GAIN)
+    for method in (METHOD_BLEND, METHOD_MODEL):
+        ahead = all(mae(method, part) < mae(METHOD_PERSISTENCE, part)
+                    for part in (pairs[:half], pairs[half:]))
+        if ahead and mae(method, pairs) < best_error:
+            best, best_error = method, mae(method, pairs)
+    return best
+
+
+def blend_value(method: str, model: float, no_change: float) -> float:
+    if method == METHOD_MODEL:
+        return model
+    return (model + no_change) / 2 if method == METHOD_BLEND else no_change
+
+
+def _replay_evidence(asset_id: int, horizon: int) -> tuple:
+    """(replay date, pairs) for the installed model file, or (None, [])."""
+    from ml.forecast_ledger import model_fingerprint
+
+    try:
+        data = json.loads(REPLAY_FILE.read_text(encoding="utf-8"))
+        entry = data["models"][f"{asset_id}_{horizon}"]
+        if entry["model"] != model_fingerprint(asset_id, horizon):
+            logger.warning("skill gate: no replay for the installed model %s_%s", asset_id, horizon)
+            return None, []
+        return date.fromisoformat(data["replayed_on"]), [
+            (date.fromisoformat(d), m, b, a) for d, m, b, a in entry["pairs"]]
+    except (OSError, KeyError, ValueError) as exc:
+        logger.warning("skill gate: replay unreadable for %s_%s: %s", asset_id, horizon, exc)
+        return None, []
+
+
+def evaluate_model(session, asset_id: int, horizons: Sequence[int] = (3, 7, 14)) -> Dict[int, Dict]:
+    """Same shape as `evaluate`, plus "evidence": live | replay | none.
+
+    Forecasts really issued by the installed model decide once there are enough
+    of them; until then its replay on past official days does. Forecasts of an
+    earlier model file never count for or against the installed one.
+    """
+    if asset_id not in MODEL_ASSETS or session is None:
+        return {}
+    key = ("model", asset_id, tuple(horizons), date.today())
+    with _lock:
+        if key in _cache:
+            return _cache[key]
+
+    from ml.forecast_ledger import SCORED, verify
+
+    readable = True
+    try:
+        rows = [r for r in verify(session, "xgboost", asset_id)
+                if r["status"] == SCORED and r["baseline"]]
+    except Exception as exc:
+        logger.warning("skill gate: live scores unavailable for asset %s: %s", asset_id, exc)
+        session.rollback()
+        rows, readable = [], False
+
+    result: Dict[int, Dict] = {}
+    for h in horizons:
+        live = sorted((r["issued_on"], r["predicted"], r["baseline"], r["actual"])
+                      for r in rows if r["horizon"] == h)
+        since, pairs = _replay_evidence(asset_id, h)
+        own = [p for p in live if since and p[0] >= since]
+        evidence = "replay" if pairs else "none"
+        if len(own) >= MODEL_MIN_SAMPLES:
+            pairs, evidence = own, "live"
+        method = choose_model_method([p[1:] for p in pairs])
+        # Without evidence on the model, "no change" can still show its own record.
+        scored = pairs or live
+        last = scored[-1][0] + timedelta(days=h) if scored else None
+        methods = (METHOD_PERSISTENCE, METHOD_BLEND, METHOD_MODEL) if pairs else (METHOD_PERSISTENCE,)
+        candidates = {
+            m: _stats([(blend_value(m, p, b), a) for _, p, b, a in scored if a > 0], last)
+            for m in methods
+        }
+        result[h] = {"method": method, "stats": candidates[method],
+                     "candidates": candidates, "evidence": evidence}
+    logger.info("skill gate asset %s: %s", asset_id,
+                {h: (v["method"], v["evidence"], v["stats"].get("mae_cusecs")) for h, v in result.items()})
+    if readable:
+        with _lock:
+            _cache[key] = result
+    return result
+
+
+def apply_model_gate(predictions: Dict[int, Dict], gate: Dict[int, Dict], observation: Dict) -> Dict[int, Dict]:
+    """Model predictions with the number the gate chose, so everything derived
+    from them (trend, stress, flood risk) follows the displayed forecast."""
+    from ml.targets import flow_baseline_cusecs
+
+    out = dict(predictions)
+    for h, g in gate.items():
+        pred = predictions.get(h)
+        if not pred or g["method"] == METHOD_MODEL:
+            continue
+        today = flow_baseline_cusecs(observation, pred.get("target_field"))
+        if today <= 0:
+            out.pop(h)
+            continue
+        value = blend_value(g["method"], pred["predicted_cusecs"], today)
+        shift = value - pred["predicted_cusecs"]
+        lower, upper = pred.get("lower_bound"), pred.get("upper_bound")
+        if g["method"] == METHOD_BLEND and lower is not None and upper is not None:
+            band = (lower + shift, upper + shift)  # the model's own width
+        else:
+            factor = 0.10 + 0.02 * h
+            band = (value * (1 - factor), value * (1 + factor))
+        out[h] = {**pred, "predicted_cusecs": value, "lower_bound": band[0], "upper_bound": band[1],
+                  "ci_method": "blend_band" if g["method"] == METHOD_BLEND else "persistence_band"}
+    return out

@@ -13,6 +13,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { EmptyState, ErrorState, Spinner } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import type { ForecastSeries, VerificationSummary, VerifiedForecast } from '@/features/water/types'
+import { FORECAST_METHOD } from '@/features/water/forecast-method'
 import { fmtDate, fmtNumber } from '@/lib/format'
 
 const HORIZONS = [3, 7, 14]
@@ -41,12 +42,6 @@ const STATUS: Record<VerifiedForecast['status'], string> = {
   SCORED: 'Checked',
   PENDING: 'Target day not reached',
   AWAITING_READING: 'No official reading for that day',
-}
-
-const METHOD: Record<string, string> = {
-  persistence: 'No change',
-  physics_routing: 'Upstream routing',
-  xgboost: 'XGBoost',
 }
 
 const cusecs = (v: number | null) => (v == null ? '—' : fmtNumber(v, 0))
@@ -211,7 +206,7 @@ function ForecastTable({ forecasts }: { forecasts: VerifiedForecast[] }) {
             <tr key={f.issued_on} className="border-b border-line last:border-0">
               <td className="py-2 pr-4">{fmtDate(f.issued_on)}</td>
               <td className="py-2 pr-4">{fmtDate(f.target_date)}</td>
-              <td className="py-2 pr-4" title={f.model_version}>{METHOD[f.method] ?? f.method}</td>
+              <td className="py-2 pr-4" title={f.model_version}>{FORECAST_METHOD[f.method]?.label ?? f.method}</td>
               <td className="py-2 pr-4 text-right font-mono tabular-nums">{cusecs(f.predicted)}</td>
               <td className="py-2 pr-4 text-right font-mono tabular-nums">{cusecs(f.actual)}</td>
               <td className="py-2 pr-4 text-right font-mono tabular-nums">

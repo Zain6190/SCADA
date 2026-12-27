@@ -37,7 +37,8 @@ MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "flood_xgb"
 SCORED, PENDING, AWAITING = "SCORED", "PENDING", "AWAITING_READING"
 
 # How prediction_v2 produced its interval tells which method made the number.
-_METHOD_BY_CI = {"persistence_band": "persistence", "physics_band": "physics_routing"}
+_METHOD_BY_CI = {"persistence_band": "persistence", "physics_band": "physics_routing",
+                 "blend_band": "blend"}
 
 
 def pkt_today() -> date:
@@ -65,7 +66,7 @@ def _ledger_row(asset_id: int, horizon: int, forecast, observation: dict,
 
     d = forecast.discharge
     method = _METHOD_BY_CI.get(d.ci_method) or ("xgboost" if ml_target else "persistence")
-    target_field = "outflow" if method == "xgboost" and ml_target == "outflow" else "flow"
+    target_field = "outflow" if ml_target == "outflow" else "flow"
     baseline = flow_baseline_cusecs(observation, "outflow" if target_field == "outflow" else None)
     if not d.value_cusecs or baseline <= 0:
         return None
@@ -76,7 +77,7 @@ def _ledger_row(asset_id: int, horizon: int, forecast, observation: dict,
         "target_date": issued_on + timedelta(days=horizon),
         "target_field": target_field,
         "method": method,
-        "model_version": model_fingerprint(asset_id, horizon) if method == "xgboost" else method,
+        "model_version": model_fingerprint(asset_id, horizon) if method in ("xgboost", "blend") else method,
         "predicted": d.value_cusecs,
         "lower": d.confidence_lower_cusecs,
         "upper": d.confidence_upper_cusecs,

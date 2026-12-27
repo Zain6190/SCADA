@@ -1,6 +1,8 @@
 """Skill gate: routing must beat persistence, else persistence is used."""
 from datetime import date, timedelta
 
+import pytest
+
 from ml import skill_gate as sg
 
 
@@ -59,3 +61,79 @@ def test_score_from_excludes_warmup():
 
 def test_non_routed_asset_is_not_gated():
     assert sg.evaluate(object(), 1) == {}
+
+
+# ── Model assets (Tarbela, Mangla, Kabul, Chenab) ─────────────────────────
+
+def _pairs(n, model, no_change, actual=100.0):
+    return [(model, no_change, actual)] * n
+
+
+@pytest.mark.parametrize("pairs,method", [
+    (_pairs(20, 101, 120), "xgboost"),
+    (_pairs(20, 130, 110), "persistence"),
+    (_pairs(20, 80, 115), "blend"),                             # errors 20, 15, average 2.5
+    (_pairs(20, 109.7, 110), "persistence"),                    # better, but by less than 5 %
+    (_pairs(sg.MODEL_MIN_SAMPLES - 1, 101, 120), "persistence"),  # too few
+    (_pairs(10, 101, 200) + _pairs(10, 130, 110), "persistence"),  # one flood wave only
+    ([], "persistence"),
+])
+def test_model_must_beat_no_change(pairs, method):
+    assert sg.choose_model_method(pairs) == method
+
+
+def _gate(monkeypatch, live, replay):
+    from ml import forecast_ledger as fl
+    monkeypatch.setattr(sg, "_cache", {})
+    monkeypatch.setattr(fl, "verify", lambda *a, **k: live)
+    monkeypatch.setattr(sg, "_replay_evidence", lambda a, h: replay)
+    return sg.evaluate_model(object(), 1, [3])[3]
+
+
+def _live(n, start, predicted):
+    return [{"status": "SCORED", "horizon": 3, "issued_on": start + timedelta(days=i),
+             "predicted": predicted, "baseline": 120.0, "actual": 100.0} for i in range(n)]
+
+
+INSTALLED = date(2026, 12, 27)
+GOOD_REPLAY = (INSTALLED, [(d, 101.0, 120.0, 100.0) for d in _days(20)])
+
+
+def test_scores_of_an_earlier_model_do_not_count(monkeypatch):
+    g = _gate(monkeypatch, _live(30, date(2026, 11, 1), 500.0), GOOD_REPLAY)
+    assert (g["method"], g["evidence"], g["stats"]["n"]) == ("xgboost", "replay", 20)
+
+
+def test_live_record_of_the_installed_model_overrules_the_replay(monkeypatch):
+    g = _gate(monkeypatch, _live(14, INSTALLED, 500.0), GOOD_REPLAY)
+    assert (g["method"], g["evidence"]) == ("persistence", "live")
+
+
+def test_without_evidence_no_change_shows_its_own_record(monkeypatch):
+    g = _gate(monkeypatch, _live(18, date(2026, 11, 1), 101.0), (None, []))
+    assert (g["method"], g["evidence"]) == ("persistence", "none")
+    assert list(g["candidates"]) == ["persistence"] and g["stats"]["mae_cusecs"] == 20
+
+
+def test_replay_of_another_model_file_is_ignored(tmp_path, monkeypatch):
+    f = tmp_path / "r.json"
+    f.write_text('{"replayed_on": "2026-12-27", "models": {"1_3": {"model": "xgb_1_3d@old", "pairs": [["2026-10-01", 1, 2, 3]]}}}')
+    monkeypatch.setattr(sg, "REPLAY_FILE", f)
+    assert sg._replay_evidence(1, 3) == (None, [])
+
+
+def test_shipped_replay_belongs_to_the_shipped_models():
+    for a in sg.MODEL_ASSETS:
+        for h in (3, 7, 14):
+            assert sg._replay_evidence(a, h)[0] is not None, (a, h)
+
+
+def test_gate_replaces_the_number_and_its_band():
+    pred = {"predicted_cusecs": 200.0, "lower_bound": 150.0, "upper_bound": 260.0,
+            "target_field": "outflow", "ci_method": "quantile_q10_q90"}
+    obs = {"outflow_cusecs": 100.0, "inflow_cusecs": 900.0}
+    out = sg.apply_model_gate({3: pred, 7: pred, 14: pred}, {
+        3: {"method": "persistence"}, 7: {"method": "blend"}, 14: {"method": "xgboost"}}, obs)
+    assert (out[3]["predicted_cusecs"], out[3]["ci_method"]) == (100.0, "persistence_band")
+    assert (out[7]["predicted_cusecs"], out[7]["lower_bound"], out[7]["upper_bound"]) == (150.0, 100.0, 210.0)
+    assert out[14] is pred

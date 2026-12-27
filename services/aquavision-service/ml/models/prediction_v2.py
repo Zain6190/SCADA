@@ -378,17 +378,22 @@ class AquaVisionPredictionModel:
         upstream_discharge = self._get_upstream_discharge(asset_id)
 
         # Live track record; the skill gate below supplies it for routed assets
-        live = {} if asset_id in PHYSICS_ASSETS else self._get_live_scores(asset_id)
+        from ml import skill_gate
+        gated = asset_id in PHYSICS_ASSETS or asset_id in skill_gate.MODEL_ASSETS
+        live = {} if gated else self._get_live_scores(asset_id)
         accuracy_by_lead = self._get_accuracy_by_lead(live)
         validation_by_lead = self._get_validation_by_lead(asset_id, lead_times)
 
-        # Skill gate (physics assets): routing must beat persistence in a
-        # recent walk-forward backtest, else persistence is shown. The chosen
-        # method's backtest replaces the unrelated XGBoost holdout accuracy.
+        # Skill gate: routing (barrages) or the XGBoost model (the other four)
+        # must beat persistence on past official days, else persistence is
+        # shown. Confidence and errors describe the chosen method.
         gate: Dict[int, Dict] = {}
-        if asset_id in PHYSICS_ASSETS:
-            from ml import skill_gate
-            gate = skill_gate.evaluate(self.session, asset_id, lead_times)
+        if gated:
+            if asset_id in PHYSICS_ASSETS:
+                gate = skill_gate.evaluate(self.session, asset_id, lead_times)
+            else:
+                gate = skill_gate.evaluate_model(self.session, asset_id, lead_times)
+                ml_predictions = skill_gate.apply_model_gate(ml_predictions, gate, current_obs)
             for lt, g in gate.items():
                 st = g["stats"]
                 # Too few backtest pairs -> "not yet validated", never the
@@ -397,7 +402,8 @@ class AquaVisionPredictionModel:
                     max(0.0, min(1.0, 1.0 - st["mape_pct"] / 100.0))
                     if st.get("n", 0) >= ACCURACY_MIN_SAMPLES else None
                 )
-                validation_by_lead.pop(lt, None)  # XGB validation does not describe this method
+                if g["method"] != skill_gate.METHOD_MODEL:
+                    validation_by_lead.pop(lt, None)  # XGB validation does not describe this method
 
         for lead_time in lead_times:
             forecast = self._build_lead_time_forecast(
@@ -415,7 +421,7 @@ class AquaVisionPredictionModel:
                 ml_predictions=ml_predictions,
                 upstream_discharge=upstream_discharge,
                 confidence=accuracy_by_lead.get(lead_time),
-                gate_method=(gate.get(lead_time) or {}).get("method"),
+                gate_method=(gate.get(lead_time) or {}).get("method") if asset_id in PHYSICS_ASSETS else None,
             )
             forecast.model_status = validation_by_lead.get(lead_time)
             predictions[f"{lead_time}_day"] = forecast
@@ -442,6 +448,7 @@ class AquaVisionPredictionModel:
             "features_used": None,
             "prediction_method": self._gated_method_label(asset_id, gate),
             "method_by_lead": {str(lt): g["method"] for lt, g in gate.items()},
+            "gate_evidence": {str(lt): g["evidence"] for lt, g in gate.items() if "evidence" in g} or None,
             "skill_gate": {
                 str(lt): {m: c for m, c in g["candidates"].items()} for lt, g in gate.items()
             } or None,
@@ -906,11 +913,9 @@ class AquaVisionPredictionModel:
         methods = {g["method"] for g in gate.values()}
         if not methods:
             return self._get_prediction_method(asset_id)
-        if methods == {"persistence"}:
-            return "persistence"
-        if methods == {"physics_routing"}:
-            return "physics_routing"
-        return "skill_gated"
+        if methods == {"xgboost"}:
+            return self._get_prediction_method(asset_id)
+        return methods.pop() if len(methods) == 1 else "skill_gated"
 
     def _get_prediction_method(self, asset_id: int) -> str:
         """Human-readable prediction method for metadata (honest provenance)."""

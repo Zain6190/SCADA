@@ -17,6 +17,7 @@ import { ReliabilityBadge } from '@/features/water/reliability-badge'
 import type {
   OperationalAlert, OperationalAsset, V2AssetPrediction, V2LeadTimeForecast, V2NationalOverview,
 } from '@/features/water/types'
+import { FORECAST_METHOD } from '@/features/water/forecast-method'
 import { fmtMonth, fmtNumber } from '@/lib/format'
 import { REFRESH_INTERVAL } from '@/lib/config'
 
@@ -72,9 +73,7 @@ function levelBar(asset: OperationalAsset): { pct: number; tone: Tone } | null {
 
 function methodLabel(method?: string): string {
   if (!method) return 'Model'
-  if (method === 'physics_routing') return 'Physics routing'
-  if (method === 'persistence') return 'Persistence (skill-gated)'
-  if (method === 'skill_gated') return 'Skill-gated routing/persistence'
+  if (FORECAST_METHOD[method]) return FORECAST_METHOD[method].label
   if (method.startsWith('ml_xgboost_')) return `XGBoost ${method.slice('ml_xgboost_'.length)}`
   if (method === 'ml_xgboost') return 'XGBoost'
   return method
@@ -108,7 +107,7 @@ function ForecastBlock({ forecast, method }: { forecast: V2LeadTimeForecast; met
   return (
     <div className="mt-3 border-t border-line pt-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">7-day model</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">7-day forecast</p>
         <span className="text-[10px] text-ink-muted">{methodLabel(method)}</span>
       </div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
@@ -223,7 +222,7 @@ function AssetCard({
           </div>
 
           {lead ? (
-            <ForecastBlock forecast={lead} method={forecast?.model_metadata.prediction_method} />
+            <ForecastBlock forecast={lead} method={forecast?.model_metadata.method_by_lead?.['7'] ?? forecast?.model_metadata.prediction_method} />
           ) : (
             <p className="mt-3 border-t border-line pt-3 text-[11px] text-ink-subtle">Forecast unavailable</p>
           )}
