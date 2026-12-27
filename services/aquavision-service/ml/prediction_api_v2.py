@@ -336,13 +336,14 @@ def _overview_predict(asset_id: int, asset_name: str, asset_type: str):
                 asset_id=asset_id,
                 asset_name=asset_name,
                 asset_type=asset_type,
-                lead_times=[7],
+                lead_times=[3, 7, 14],
             )
             forecast_7d = result.predictions.get("7_day")
             return {
                 "pred": asdict(result),
                 "wai": forecast_7d.water_stress.value if forecast_7d else None,
-                "alerts": list(result.alerts),
+                # One alert per station: the other horizons repeat the same condition.
+                "alerts": [a for a in result.alerts if a.get("lead_time") == "7_day"],
             }
     except Exception as e:
         logger.warning(f"Prediction failed for asset {asset_id}: {e}")

@@ -78,6 +78,9 @@ export interface AssetReading {
   criticalFt: number | null
   levelFt: number | null
   dischargeCusecs: number | null
+  outflowCusecs: number | null
+  /** The only flow IRSA reports at Kotri and Panjnad. */
+  inflowCusecs: number | null
   value: number | null
   unit: 'ft' | 'cusecs' | null
   observedAt: string | null
@@ -222,6 +225,8 @@ function mapAssetReading(raw: any): AssetReading {
     criticalFt: raw.critical_level_ft ?? null,
     levelFt,
     dischargeCusecs,
+    outflowCusecs: raw.current_outflow ?? null,
+    inflowCusecs: raw.current_inflow ?? null,
     value,
     unit,
     observedAt: raw.last_observed_at ?? null,

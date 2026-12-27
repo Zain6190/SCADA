@@ -9,6 +9,7 @@ import {
   CircleMarker,
   Tooltip,
   useMap,
+  useMapEvents,
   Popup,
   Marker,
 } from 'react-leaflet'
@@ -16,8 +17,26 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import '@/app/water/flood-map/flood-map.css'
 import { LIGHT_GRAY_TILES, LIGHT_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
+import {
+  PAKISTAN_BOUNDS,
+  PAKISTAN_MAX_BOUNDS,
+  PAKISTAN_CENTER,
+  PAKISTAN_MIN_ZOOM,
+  PAKISTAN_MAX_ZOOM,
+  PAKISTAN_FIT_PADDING,
+} from '@/lib/pakistan-map'
 
-import { RIVER_GEOMETRY, SEGMENT_RIVER } from './rivers'
+import { SEGMENT_RIVER } from './rivers'
+import {
+  CORRIDOR_RIVERS,
+  FLOW_LABEL_MIN_ZOOM,
+  stationLabelSide,
+  stationLabelOffset,
+  stationFlow,
+  stationStatus,
+  shortStationName,
+  type StationStatusLevel,
+} from '@/lib/river-geometry'
 import type { AssetReading, FloodTerritoryFeature, ArrivalSegment, AlertMarker, DistrictForecastFeature } from './use-flood-map-state'
 
 function token(name: string, fallback: string): string {
@@ -26,13 +45,16 @@ function token(name: string, fallback: string): string {
   return value ? `rgb(${value.split(/\s+/).join(',')})` : fallback
 }
 
+// District zones sit faintly under the river corridor so the Indus line and
+// station nodes dominate; severity still reads from hue, and the selected
+// district gets a stronger outline + fill. Click/hover detail is unchanged.
 const TERRITORY_STYLE: Record<string, { fill: string; opacity: number }> = {
-  NONE: { fill: token('--ink-subtle', '#64748b'), opacity: 0.12 },
-  LOW: { fill: token('--sev-normal', '#3b82f6'), opacity: 0.28 },
-  MODERATE: { fill: token('--sev-moderate', '#f59e0b'), opacity: 0.42 },
-  HIGH: { fill: token('--sev-warning', '#f97316'), opacity: 0.52 },
-  EXTREME: { fill: token('--sev-severe', '#ef4444'), opacity: 0.58 },
-  CRITICAL: { fill: token('--sev-critical', '#ef4444'), opacity: 0.58 },
+  NONE: { fill: token('--ink-subtle', '#64748b'), opacity: 0.06 },
+  LOW: { fill: token('--sev-normal', '#3b82f6'), opacity: 0.13 },
+  MODERATE: { fill: token('--sev-moderate', '#f59e0b'), opacity: 0.19 },
+  HIGH: { fill: token('--sev-warning', '#f97316'), opacity: 0.26 },
+  EXTREME: { fill: token('--sev-severe', '#ef4444'), opacity: 0.32 },
+  CRITICAL: { fill: token('--sev-critical', '#ef4444'), opacity: 0.32 },
 }
 
 function ringsForGeometry(geometry: { type?: string; coordinates?: any } | undefined): [number, number][][] {
@@ -132,15 +154,30 @@ function getTravelTimeColor(hours: number): string {
   return token('--ink-subtle', '#6b7280')
 }
 
-function getAssetStatusColor(asset?: AssetReading): string {
-  if (!asset || asset.unit !== 'ft' || asset.value == null) return token('--ink-subtle', '#6b7280')
-  const { warningFt, dangerFt, criticalFt, value } = asset
-  if (warningFt == null && dangerFt == null && criticalFt == null) return token('--ink-subtle', '#6b7280')
-  if (criticalFt != null && value >= criticalFt) return token('--sev-critical', '#ef4444')
-  if (dangerFt != null && value >= dangerFt) return token('--sev-severe', '#f97316')
-  if (warningFt != null && value >= warningFt) return token('--sev-warning', '#eab308')
-  return token('--sev-normal', '#22c55e')
+// Node colour = station status (official thresholds, classification
+// fallback, grey only when there is no reading at all).
+function statusColor(level: StationStatusLevel): string {
+  switch (level) {
+    case 'critical':
+      return token('--sev-critical', '#ef4444')
+    case 'warning':
+      return token('--sev-severe', '#f97316')
+    case 'watch':
+      return token('--sev-warning', '#eab308')
+    case 'normal':
+      return token('--sev-normal', '#22c55e')
+    default:
+      return token('--ink-subtle', '#6b7280')
+  }
 }
+
+const STATUS_LEGEND: Array<{ level: StationStatusLevel; label: string }> = [
+  { level: 'normal', label: 'Normal' },
+  { level: 'watch', label: 'Watch' },
+  { level: 'warning', label: 'Warning' },
+  { level: 'critical', label: 'Critical' },
+  { level: 'no-reading', label: 'Not rated' },
+]
 
 function getPulseClass(hours: number): string {
   if (hours <= 6) return 'flood-pulse-critical'
@@ -164,6 +201,21 @@ function FocusDistrict({
     if (!positions.length) return
     map.fitBounds(positions, { padding: [48, 48], maxZoom: 8 })
   }, [district, ready, map])
+  return null
+}
+
+// The map sits in a flex panel beside the sidebar; when the panel changes
+// size (sidebar breakpoint, window resize, projector) Leaflet must re-measure
+// or tiles/polygons sit offset with grey gaps at the edges.
+function MapResizeFix() {
+  const map = useMap()
+  useEffect(() => {
+    const container = map.getContainer()
+    const observer = new ResizeObserver(() => map.invalidateSize())
+    observer.observe(container)
+    map.invalidateSize()
+    return () => observer.disconnect()
+  }, [map])
   return null
 }
 
@@ -200,26 +252,79 @@ function makeArrowIcon(from: [number, number], to: [number, number]): L.DivIcon 
   })
 }
 
-// Label placement per asset so neighbouring labels never stack on top of each
-// other (the northern cluster Tarbela / Kabul / Mangla / Kalabagh / Chashma sits
-// within ~1° of each other). Unknown assets fall back to the right.
-type LabelDir = 'left' | 'right' | 'top' | 'bottom'
-const LABEL_PLACEMENT: Record<number, { direction: LabelDir; offset: [number, number] }> = {
-  1: { direction: 'top', offset: [0, -10] },     // Tarbela
-  2: { direction: 'right', offset: [10, -4] },   // Mangla
-  3: { direction: 'left', offset: [-10, 8] },    // Chashma
-  4: { direction: 'left', offset: [-10, -6] },   // Kalabagh
-  5: { direction: 'right', offset: [10, 0] },    // Taunsa
-  6: { direction: 'left', offset: [-10, 0] },    // Guddu
-  7: { direction: 'right', offset: [10, 0] },    // Sukkur
-  8: { direction: 'right', offset: [10, 0] },    // Kotri
-  9: { direction: 'left', offset: [-10, 0] },    // Kabul @ Nowshera
-  10: { direction: 'right', offset: [10, 4] },   // Chenab @ Marala
-  11: { direction: 'right', offset: [10, 0] },   // Panjnad
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 }
 
-function shortAssetName(name: string): string {
-  return name.replace(/\s+(Reservoir|Barrage)$/i, '').replace(/\s*\(Indus\)$/i, '')
+// River Corridor station node: status-coloured dot on the river line plus a
+// label card (name, freshness dot, outflow) offset to the station's fixed
+// side (plus its pixel stagger, see river-geometry.ts). The outflow line
+// is zoom-gated by the caller (see FLOW_LABEL_MIN_ZOOM) and labels render
+// compact below that zoom, so every name stays readable at the
+// whole-Pakistan overview; the selected station always shows its outflow.
+function makeStationIcon({
+  asset,
+  level,
+  showLabel,
+  showFlow,
+  compact,
+  isSelected,
+  classification,
+}: {
+  asset: AssetReading
+  level: StationStatusLevel
+  showLabel: boolean
+  showFlow: boolean
+  /** Overview zoom: smaller dot/label so the northern cluster fits. */
+  compact: boolean
+  isSelected: boolean
+  classification?: { probability: number; severity: string }
+}): L.DivIcon {
+  const color = statusColor(level)
+  const side = stationLabelSide(asset.id, asset.name)
+  const offset = stationLabelOffset(asset.id, asset.name)
+  const fresh = freshness(asset.ageHours)
+  const flow = stationFlow(asset)
+  const flowLine =
+    showFlow && flow
+      ? `<span class="station-node-flow">${flow.label} ${flow.cusecs.toLocaleString()} cusecs${
+          classification
+            ? ` · <span class="station-node-prob" style="color:${probabilityColor(classification.severity)}">${(classification.probability * 100).toFixed(0)}%</span>`
+            : ''
+        }</span>`
+      : showFlow && classification
+        ? `<span class="station-node-flow"><span class="station-node-prob" style="color:${probabilityColor(classification.severity)}">${(classification.probability * 100).toFixed(0)}% flood probability</span></span>`
+        : ''
+  const label = showLabel
+    ? `<span class="station-node-label"><span class="station-node-name"><span class="station-node-fresh" style="background:${fresh.color}"></span>${escapeHtml(shortStationName(asset.name))}</span>${flowLine}</span>`
+    : ''
+  const ring =
+    level === 'watch' || level === 'warning' || level === 'critical'
+      ? `<span class="station-node-ring" style="color:${color}"></span>`
+      : ''
+  return L.divIcon({
+    html: `<div class="station-node station-node--${side}${compact ? ' station-node--compact' : ''}${isSelected ? ' station-node--selected' : ''}" style="--label-dx:${offset.x}px;--label-dy:${offset.y}px">${ring}<span class="station-node-dot" style="background:${color}"></span>${label}</div>`,
+    className: 'station-node-icon',
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+    popupAnchor: [0, -14],
+  })
+}
+
+// Reports zoom changes so station outflow labels can appear once the
+// northern cluster has room (FLOW_LABEL_MIN_ZOOM).
+function ZoomTracker({ onZoom }: { onZoom: (zoom: number) => void }) {
+  const map = useMapEvents({
+    zoomend: () => onZoom(map.getZoom()),
+  })
+  useEffect(() => {
+    onZoom(map.getZoom())
+  }, [map, onZoom])
+  return null
 }
 
 function probabilityColor(severity?: string): string {
@@ -263,8 +368,14 @@ function FitBounds({
       map.setView(positions[0], Math.max(map.getZoom(), 7))
       return
     }
+    if (!selectedAssetId) {
+      // Overview always frames the whole country, not just the station
+      // cluster, so the map opens aligned on Pakistan every time.
+      map.fitBounds(PAKISTAN_BOUNDS, { padding: PAKISTAN_FIT_PADDING })
+      return
+    }
     if (!positions.length) {
-      map.fitBounds([[24, 63], [37, 78]])
+      map.fitBounds(PAKISTAN_BOUNDS, { padding: PAKISTAN_FIT_PADDING })
       return
     }
     const lats = positions.map((c) => c[0])
@@ -309,31 +420,16 @@ function FloodPulsePolyline({
       positions={positions}
       pathOptions={{
         color,
-        weight: arrived ? 6 : 5,
-        opacity: 0.9,
+        // Subdued under the corridor: the Indus hero line and station
+        // nodes carry the map; arrival colour/weight still reads on top.
+        weight: arrived ? 4.5 : 3.5,
+        opacity: 0.75,
         dashArray: !arrived && travelTime > 24 ? '10, 8' : undefined,
         className: pulseClass,
       }}
     >
       {tooltipContent}
     </Polyline>
-  )
-}
-
-function AlertPulseRing({ center, color }: { center: [number, number]; color: string }) {
-  return (
-    <>
-      <CircleMarker
-        center={center}
-        radius={18}
-        pathOptions={{ color, weight: 1, fillColor: color, fillOpacity: 0.15, className: 'alert-pulse-ring' }}
-      />
-      <CircleMarker
-        center={center}
-        radius={12}
-        pathOptions={{ color, weight: 1.5, fillColor: color, fillOpacity: 0.25, className: 'alert-pulse-ring' }}
-      />
-    </>
   )
 }
 
@@ -360,6 +456,16 @@ export function FloodArrivalMap({
 }: FloodArrivalMapProps) {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
+  const mapRef = useRef<L.Map | null>(null)
+  const [zoom, setZoom] = useState(6)
+  const handleZoom = useCallback((next: number) => setZoom(next), [])
+  const showFlowLabels = zoom >= FLOW_LABEL_MIN_ZOOM
+
+  const resetToPakistan = useCallback(() => {
+    onAssetClick?.(null)
+    onDistrictClick?.(null)
+    mapRef.current?.fitBounds(PAKISTAN_BOUNDS, { padding: PAKISTAN_FIT_PADDING })
+  }, [onAssetClick, onDistrictClick])
 
   const assetsById = useMemo(() => {
     const map: Record<number, AssetReading> = {}
@@ -369,18 +475,13 @@ export function FloodArrivalMap({
 
   const visibleSegments = segments
 
-  const alertAssetIds = useMemo(() => {
-    const ids = new Set<number>()
+  const stationLevels = useMemo(() => {
+    const levels: Record<number, StationStatusLevel> = {}
     for (const asset of assets) {
-      if (asset.unit !== 'ft' || asset.value == null) continue
-      const breached =
-        (asset.criticalFt != null && asset.value >= asset.criticalFt) ||
-        (asset.dangerFt != null && asset.value >= asset.dangerFt) ||
-        (asset.warningFt != null && asset.value >= asset.warningFt)
-      if (breached) ids.add(asset.id)
+      levels[asset.id] = stationStatus(asset, floodClassifications?.[asset.id])
     }
-    return ids
-  }, [assets])
+    return levels
+  }, [assets, floodClassifications])
 
   const otTerritories = useMemo(
     () => territories.filter((feature) => Boolean(feature.properties.ot_source)),
@@ -395,12 +496,24 @@ export function FloodArrivalMap({
 
   return (
     <div className="relative overflow-hidden rounded-2xl" style={{ height }}>
-      {/* Clear selection button inside map - top left */}
+      {/* Reset view - top left, under the zoom control */}
+      <div className="absolute left-3 top-[92px] z-[1000]">
+        <button
+          onClick={resetToPakistan}
+          title="Fit the whole of Pakistan in the panel"
+          className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-[13px] font-medium text-ink backdrop-blur hover:bg-surface-alt transition-colors shadow-lg"
+        >
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          Reset to Pakistan
+        </button>
+      </div>
+
+      {/* Clear selection button inside map - top right */}
       {selectedAssetId && onAssetClick && (
         <div className="absolute top-4 right-4 z-[1000]">
           <button
             onClick={() => onAssetClick(null)}
-            className="flex items-center gap-1.5 rounded-lg border border-brand/25 bg-surface px-3 py-2 text-[11px] font-medium text-brand backdrop-blur hover:bg-surface-alt hover:text-brand transition-colors shadow-lg"
+            className="flex items-center gap-1.5 rounded-lg border border-brand/25 bg-surface px-3 py-2 text-[13px] font-medium text-brand backdrop-blur hover:bg-surface-alt hover:text-brand transition-colors shadow-lg"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
             Back to Overview
@@ -413,7 +526,7 @@ export function FloodArrivalMap({
       <div className="pointer-events-none absolute bottom-7 right-3 z-[1000] flex flex-col items-end gap-1.5">
         {otTerritories.length > 0 && (
           <div
-            className={`rounded-full border px-3 py-0.5 text-xs font-semibold shadow ${
+            className={`rounded-full border px-3 py-0.5 text-[13px] font-semibold shadow ${
               scenarioDistricts > 0 ? 'border-warn/40 bg-warn-soft text-warn' : 'border-info/30 bg-info-soft text-info'
             }`}
           >
@@ -422,12 +535,24 @@ export function FloodArrivalMap({
               : 'Official IRSA / FFD data'}
           </div>
         )}
+        <div className="flex items-center gap-2.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1 shadow">
+          <span className="text-[13px] font-semibold text-ink-muted">Station</span>
+          {STATUS_LEGEND.map(({ level, label }) => (
+            <span key={level} className="flex items-center gap-1 text-[13px] text-ink-muted">
+              <span
+                className="block h-2.5 w-2.5 rounded-full border border-surface"
+                style={{ backgroundColor: statusColor(level) }}
+              />
+              {label}
+            </span>
+          ))}
+        </div>
         <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/95 px-2.5 py-1 shadow">
-          <span className="text-xs font-semibold text-ink-muted">Arrives</span>
+          <span className="text-[13px] font-semibold text-ink-muted">Arrives</span>
           {[
             ['#ef4444', '<6h'], ['#f97316', '<12h'], ['#eab308', '<24h'], ['#22c55e', '<48h'], ['#3b82f6', '48h+'],
           ].map(([color, label]) => (
-            <span key={label} className="flex items-center gap-1 text-xs text-ink-muted">
+            <span key={label} className="flex items-center gap-1 text-[13px] text-ink-muted">
               <span className="block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
               {label}
             </span>
@@ -440,7 +565,7 @@ export function FloodArrivalMap({
         <div className="absolute inset-0 z-[999] flex items-center justify-center bg-canvas/60 backdrop-blur-[2px]">
           <div className="mx-6 max-w-sm rounded-xl border border-line bg-surface/95 px-6 py-5 text-center shadow-2xl">
             <p className="m-0 text-sm font-semibold text-ink">No monitoring assets available</p>
-            <p className="mt-1.5 m-0 text-xs text-ink-subtle">
+            <p className="mt-1.5 m-0 text-[13px] text-ink-subtle">
               The official station feed returned no assets. Arrival times stay hidden until readings are back.
             </p>
           </div>
@@ -448,8 +573,15 @@ export function FloodArrivalMap({
       )}
 
       <MapContainer
-        center={[30.5, 70.5]}
+        ref={mapRef}
+        center={PAKISTAN_CENTER}
         zoom={6}
+        minZoom={PAKISTAN_MIN_ZOOM}
+        maxZoom={PAKISTAN_MAX_ZOOM}
+        maxBounds={PAKISTAN_MAX_BOUNDS}
+        maxBoundsViscosity={1}
+        worldCopyJump={false}
+        zoomSnap={0.5}
         scrollWheelZoom={true}
         style={{ height: '100%', width: '100%', background: 'rgb(var(--canvas))' }}
       >
@@ -457,7 +589,10 @@ export function FloodArrivalMap({
           attribution={LIGHT_GRAY_ATTRIBUTION}
           url={LIGHT_GRAY_TILES}
           maxZoom={GRAY_TILES_MAX_ZOOM}
+          noWrap={true}
         />
+        <MapResizeFix />
+        <ZoomTracker onZoom={handleZoom} />
 
         {showTerritories && territories.map((feature) => {
           const rings = ringsForGeometry(feature.geometry)
@@ -473,9 +608,9 @@ export function FloodArrivalMap({
               positions={ring}
               pathOptions={{
                 color: selected ? token('--brand', '#7dd3fc') : style.fill,
-                weight: selected ? 3.5 : 2.5,
+                weight: selected ? 3 : 1.5,
                 fillColor: style.fill,
-                fillOpacity: selected ? Math.min(style.opacity + 0.12, 0.72) : style.opacity,
+                fillOpacity: selected ? Math.min(style.opacity + 0.14, 0.46) : style.opacity,
                 className: 'territory-alert',
               }}
               eventHandlers={{
@@ -485,12 +620,12 @@ export function FloodArrivalMap({
               <Tooltip>
                 <div className="p-1">
                   <p className="text-sm font-semibold text-ink m-0">{props.district} zone</p>
-                  <p className="text-xs text-ink-muted m-0">
+                  <p className="text-[13px] text-ink-muted m-0">
                     {severity} · {Math.round((props.flood_probability || 0) * 100)}% · {formatPeople(props.population_exposed || 0)} people
                   </p>
-                  <p className="text-xs text-ink-muted m-0">{inside.length} places inside</p>
+                  <p className="text-[13px] text-ink-muted m-0">{inside.length} places inside</p>
                   {props.ot_source === 'SOFT_OT_SCENARIO' && (
-                    <p className="text-xs font-semibold text-warn m-0">
+                    <p className="text-[13px] font-semibold text-warn m-0">
                       Scenario · Soft OT twin{props.ot_device_code ? ` · ${props.ot_device_code}` : ''}
                     </p>
                   )}
@@ -498,27 +633,27 @@ export function FloodArrivalMap({
               </Tooltip>
               <Popup>
                 <div className="space-y-1 min-w-[180px]">
-                  <p className="text-xs font-bold m-0">{props.district}</p>
-                  <p className="text-[10px] text-ink-subtle m-0">{props.province} · threatened area</p>
-                  <p className="text-[10px] m-0">
+                  <p className="text-[13px] font-bold m-0">{props.district}</p>
+                  <p className="text-[13px] text-ink-subtle m-0">{props.province} · threatened area</p>
+                  <p className="text-[13px] m-0">
                     Prediction: <span className="font-semibold">{severity}</span>
                     {' '}({Math.round((props.flood_probability || 0) * 100)}%)
                   </p>
-                  <p className="text-[10px] m-0">Population: <span className="font-semibold">{(props.population_exposed || 0).toLocaleString()}</span></p>
-                  <p className="text-[10px] m-0">Bridges: <span className="font-semibold">{props.bridges}</span> · Hospitals: <span className="font-semibold">{props.hospitals}</span></p>
+                  <p className="text-[13px] m-0">Population: <span className="font-semibold">{(props.population_exposed || 0).toLocaleString()}</span></p>
+                  <p className="text-[13px] m-0">Bridges: <span className="font-semibold">{props.bridges}</span> · Hospitals: <span className="font-semibold">{props.hospitals}</span></p>
                   {inside.length > 0 && (
-                    <p className="text-[10px] m-0">Inside: {inside.map((place) => place.name).slice(0, 6).join(', ')}{inside.length > 6 ? '…' : ''}</p>
+                    <p className="text-[13px] m-0">Inside: {inside.map((place) => place.name).slice(0, 6).join(', ')}{inside.length > 6 ? '…' : ''}</p>
                   )}
                   {props.ot_source === 'SOFT_OT_SCENARIO' && (
-                    <p className="text-[10px] font-semibold text-warn m-0">
+                    <p className="text-[13px] font-semibold text-warn m-0">
                       Painted from Soft OT scenario{props.ot_device_code ? ` · ${props.ot_device_code}` : ''}
                     </p>
                   )}
-                  {props.recommendation && <p className="text-[10px] m-0">{props.recommendation}</p>}
-                  <p className="text-[10px] text-ink-subtle m-0">Source: {props.source_asset_name}</p>
+                  {props.recommendation && <p className="text-[13px] m-0">{props.recommendation}</p>}
+                  <p className="text-[13px] text-ink-subtle m-0">Source: {props.source_asset_name}</p>
                   {props.data_age_hours != null && (
                     <p
-                      className={`text-[10px] m-0 font-semibold ${
+                      className={`text-[13px] m-0 font-semibold ${
                         props.data_age_hours <= 24 ? 'text-ok' : props.data_age_hours <= 48 ? 'text-warn' : 'text-crit'
                       }`}
                     >
@@ -544,7 +679,7 @@ export function FloodArrivalMap({
                 pathOptions={{ color: style.color, fillColor: style.color, fillOpacity: 0.9, weight: 1.5 }}
               >
                 <Tooltip>
-                  <span className="text-xs">{style.label}: {place.name}<br />{props.district} danger zone</span>
+                  <span className="text-[13px]">{style.label}: {place.name}<br />{props.district} danger zone</span>
                 </Tooltip>
               </CircleMarker>
             )
@@ -576,24 +711,24 @@ export function FloodArrivalMap({
               <Tooltip direction="top">
                 <div className="p-1">
                   <p className="text-sm font-semibold text-ink m-0">{props.name} forecast</p>
-                  <p className="text-xs text-ink-muted m-0">
+                  <p className="text-[13px] text-ink-muted m-0">
                     {severity}
                     {props.max_flood_probability != null && ` · ${Math.round(props.max_flood_probability * 100)}%`}
                     {' · worst across 7/14/30 days'}
                   </p>
-                  <p className="text-xs text-ink-muted m-0">
+                  <p className="text-[13px] text-ink-muted m-0">
                     {props.asset_count} asset{props.asset_count === 1 ? '' : 's'} reporting
                   </p>
                 </div>
               </Tooltip>
               <Popup>
                 <div className="space-y-1 min-w-[220px]">
-                  <p className="text-xs font-bold m-0">{props.name}</p>
-                  <p className="text-[10px] text-ink-subtle m-0">
+                  <p className="text-[13px] font-bold m-0">{props.name}</p>
+                  <p className="text-[13px] text-ink-subtle m-0">
                     {props.province ? `${props.province} · ` : ''}{props.region_type} · {props.asset_count} asset{props.asset_count === 1 ? '' : 's'}
                   </p>
                   {props.horizons.map((h) => (
-                    <p key={h.horizon_days} className="text-[10px] m-0">
+                    <p key={h.horizon_days} className="text-[13px] m-0">
                       {h.horizon_days}d · flood{' '}
                       {h.flood_probability != null ? `${Math.round(h.flood_probability * 100)}%` : '—'}
                       {' '}({h.flood_severity ?? '—'}) · highflow{' '}
@@ -601,62 +736,44 @@ export function FloodArrivalMap({
                       {h.flood_asset_name ? ` · worst: ${h.flood_asset_name}` : ''}
                     </p>
                   ))}
-                  <p className="text-[10px] text-ink-subtle m-0">Stored model forecasts · ML outlook</p>
+                  <p className="text-[13px] text-ink-subtle m-0">Stored model forecasts · ML outlook</p>
                 </div>
               </Popup>
             </Polygon>
           ))
         })}
 
-        {showRivers && RIVER_GEOMETRY.map((river) => (
-          <Polyline
-            key={`river-${river.name}`}
-            positions={river.paths}
-            pathOptions={{
-              color: river.color,
-              weight: river.weight,
-              opacity: 0.7,
-            }}
-          >
-            <Tooltip>
-              <span className="text-xs font-medium">{river.name} River</span>
-            </Tooltip>
-          </Polyline>
-        ))}
-
-        {/* Confluence connectors */}
-        {showRivers && (
-          <>
-            {/* Jhelum → Trimmu (confluence with Chenab) */}
+        {/* River Corridor: Indus hero line over a pale casing, tributaries
+            lighter. Approximate paths (src/lib/river-geometry.ts) ending at
+            their real confluences; drawn above the faint districts and
+            below arrival segments and station nodes. */}
+        {showRivers &&
+          CORRIDOR_RIVERS.filter((river) => river.kind === 'main').map((river) => (
             <Polyline
-              positions={[[32.00, 71.55], [31.80, 71.40], [31.60, 71.30], [31.40, 71.20], [31.30, 72.10]]}
-              pathOptions={{ color: '#34d399', weight: 2, opacity: 0.4, dashArray: '4, 6' }}
-            >
-              <Tooltip><span className="text-[10px]">Jhelum → Trimmu Confluence</span></Tooltip>
-            </Polyline>
-            {/* Chenab → Trimmu */}
+              key={`river-casing-${river.name}`}
+              positions={river.path}
+              pathOptions={{ color: '#ffffff', weight: 10, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }}
+              interactive={false}
+            />
+          ))}
+        {showRivers &&
+          CORRIDOR_RIVERS.map((river) => (
             <Polyline
-              positions={[[31.50, 72.15], [31.45, 72.12], [31.40, 72.10], [31.30, 72.10]]}
-              pathOptions={{ color: '#a78bfa', weight: 2, opacity: 0.4, dashArray: '4, 6' }}
+              key={`river-${river.name}`}
+              positions={river.path}
+              pathOptions={{
+                color: river.kind === 'main' ? '#1f7aa5' : '#7fb6cf',
+                weight: river.kind === 'main' ? 6.5 : 3.5,
+                opacity: river.kind === 'main' ? 0.95 : 0.85,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
             >
-              <Tooltip><span className="text-[10px]">Chenab → Trimmu Confluence</span></Tooltip>
+              <Tooltip>
+                <span className="text-[13px] font-medium">{river.name} River (approximate)</span>
+              </Tooltip>
             </Polyline>
-            {/* Panjnad → Indus (near Panjnad Headworks) */}
-            <Polyline
-              positions={[[28.400, 69.700], [28.35, 69.60], [28.30, 69.50], [28.430, 68.940]]}
-              pathOptions={{ color: '#f472b6', weight: 2, opacity: 0.4, dashArray: '4, 6' }}
-            >
-              <Tooltip><span className="text-[10px]">Panjnad → Indus Confluence</span></Tooltip>
-            </Polyline>
-            {/* Kabul → Indus (near Attock) */}
-            <Polyline
-              positions={[[33.55, 72.55], [33.50, 72.60], [33.45, 72.65], [33.40, 72.25]]}
-              pathOptions={{ color: '#f59e0b', weight: 2, opacity: 0.4, dashArray: '4, 6' }}
-            >
-              <Tooltip><span className="text-[10px]">Kabul → Indus Confluence</span></Tooltip>
-            </Polyline>
-          </>
-        )}
+          ))}
 
         {visibleSegments.map((seg, i) => {
           const fromAsset = assetsById[seg.from_id]
@@ -678,9 +795,9 @@ export function FloodArrivalMap({
               tooltipContent={
                 <Tooltip>
                   <div className="space-y-0.5">
-                    <p className="text-[11px] font-semibold">{fromAsset?.name ?? '—'} → {toAsset?.name ?? '—'}</p>
-                    {riverName && <p className="text-[10px] text-ink-subtle">{riverName} River</p>}
-                    <p className="text-[10px]">
+                    <p className="text-[13px] font-semibold">{fromAsset?.name ?? '—'} → {toAsset?.name ?? '—'}</p>
+                    {riverName && <p className="text-[13px] text-ink-subtle">{riverName} River</p>}
+                    <p className="text-[13px]">
                       Travel: <span className="font-semibold">{travel.toFixed(1)}h</span>{' '}
                       {hasBand ? (
                         <span className="text-ink-subtle">
@@ -690,7 +807,7 @@ export function FloodArrivalMap({
                         <span className="text-ink-subtle">(model estimate)</span>
                       )}
                     </p>
-                    <p className="text-[10px]">
+                    <p className="text-[13px]">
                       {seg.arrived ? (
                         <>
                           Arrived:{' '}
@@ -710,12 +827,12 @@ export function FloodArrivalMap({
                       )}
                     </p>
                     {seg.confidence && (
-                      <p className="text-[10px] uppercase tracking-wide text-ink-muted">
+                      <p className="text-[13px] uppercase tracking-wide text-ink-muted">
                         Confidence: <span className="font-semibold text-ink">{seg.confidence}</span>
                       </p>
                     )}
-                    <p className="text-[10px]">Distance: <span className="font-semibold">{seg.distance_km != null ? `${seg.distance_km} km` : '—'}</span></p>
-                    <p className="text-[10px]">Pop: <span className="font-semibold text-warn">{(seg.population_exposed / 1000000).toFixed(1)}M</span></p>
+                    <p className="text-[13px]">Distance: <span className="font-semibold">{seg.distance_km != null ? `${seg.distance_km} km` : '—'}</span></p>
+                    <p className="text-[13px]">Pop: <span className="font-semibold text-warn">{(seg.population_exposed / 1000000).toFixed(1)}M</span></p>
                   </div>
                 </Tooltip>
               }
@@ -747,91 +864,73 @@ export function FloodArrivalMap({
           const type = asset.assetType
           const coords: [number, number] = [asset.lat, asset.lng]
           const isSelected = id === selectedAssetId
-          const hasAlert = alertAssetIds.has(id)
-          const statusColor = getAssetStatusColor(asset)
+          const level = stationLevels[id] ?? 'no-reading'
           const classification = floodClassifications?.[id]
           const ffdMarker = ffdMarkers?.find(m => m.asset_id === id)
           const fresh = freshness(asset.ageHours)
-          const valueLabel = asset.unit === 'ft' ? 'Level' : 'Discharge'
-
-          let radius = 7
-          if (type === 'Dam') radius = 9
-          else if (type === 'Barrage') radius = 8
-
-          if (isSelected) radius += 3
+          const flow = stationFlow(asset)
 
           return (
-            <CircleMarker
+            <Marker
               key={`asset-${id}`}
-              center={coords}
-              radius={radius}
-              pathOptions={{
-                color: isSelected ? token('--brand', '#38bdf8') : statusColor,
-                weight: isSelected ? 3 : 2,
-                fillColor: isSelected ? token('--brand', '#38bdf8') : statusColor,
-                fillOpacity: isSelected ? 0.9 : 0.7,
-              }}
+              position={coords}
+              icon={makeStationIcon({
+                asset,
+                level,
+                showLabel: showLabels,
+                // Outflow line only once zoomed in enough for the northern
+                // cluster, or for the selected station at any zoom.
+                showFlow: showFlowLabels || isSelected,
+                compact: !showFlowLabels,
+                isSelected,
+                classification,
+              })}
+              zIndexOffset={isSelected ? 1000 : 500}
               eventHandlers={{
                 click: () => {
                   if (onAssetClick) onAssetClick(id)
                 },
               }}
             >
-              {hasAlert && !isSelected && <AlertPulseRing center={coords} color={statusColor} />}
-
-              {showLabels && (
-                <Tooltip
-                  permanent
-                  direction={LABEL_PLACEMENT[id]?.direction ?? 'right'}
-                  offset={LABEL_PLACEMENT[id]?.offset ?? [10, 0]}
-                  className={`asset-label-tooltip${isSelected ? ' asset-label-selected' : ''}`}
-                  interactive={false}
-                >
-                  <span className="asset-label-row" title={name}>
-                    <span className="asset-label-dot" style={{ backgroundColor: fresh.color }} />
-                    <span className="asset-label-name">{shortAssetName(name)}</span>
-                    {classification && (
-                      <span className="asset-label-prob" style={{ color: probabilityColor(classification.severity) }}>
-                        {(classification.probability * 100).toFixed(0)}%
-                      </span>
-                    )}
-                  </span>
-                </Tooltip>
-              )}
-
               <Popup autoPan={false}>
-                <div className="space-y-1.5 min-w-[180px]">
+                <div className="space-y-1.5 min-w-[190px]">
                   <div>
                     <p className="text-sm font-bold m-0">{name}</p>
-                    {type && <p className="text-[10px] text-ink-muted m-0">{type}</p>}
+                    {type && <p className="text-[13px] text-ink-muted m-0">{type}{asset.river ? ` · ${asset.river}` : ''}</p>}
                   </div>
-                  {asset.value != null && asset.unit && (
-                    <p className="text-[11px] m-0">{valueLabel}: <span className="font-semibold">{asset.value.toLocaleString()} {asset.unit}</span></p>
+                  {flow && (
+                    <p className="text-[13px] m-0">{flow.label}: <span className="font-semibold">{flow.cusecs.toLocaleString()} cusecs</span></p>
                   )}
-                  <p className="text-[10px] m-0" style={{ color: fresh.color }}>
+                  {asset.levelFt != null && (
+                    <p className="text-[13px] m-0">Level: <span className="font-semibold">{asset.levelFt.toLocaleString()} ft</span></p>
+                  )}
+                  {!flow && asset.levelFt == null && (
+                    <p className="text-[13px] m-0 text-ink-muted">No official reading</p>
+                  )}
+                  <p className="text-[13px] m-0" style={{ color: fresh.color }}>
                     Observed {fresh.label}{asset.source ? ` · ${asset.source}` : ''}
                   </p>
                   {ffdMarker && (
-                    <div className="text-[10px] space-y-0.5">
+                    <div className="text-[13px] space-y-0.5">
                       <p className="m-0">FFD: <span className="font-semibold">{ffdMarker.flood_status}</span></p>
                       {ffdMarker.discharge_cusecs != null && <p className="m-0">Discharge: {ffdMarker.discharge_cusecs.toLocaleString()} cusecs</p>}
                       {ffdMarker.gauge_level_ft != null && <p className="m-0">Level: {ffdMarker.gauge_level_ft} ft</p>}
                     </div>
                   )}
                   {classification && (
-                    <p className="text-[11px] m-0 font-semibold" style={{ color: probabilityColor(classification.severity) }}>
+                    <p className="text-[13px] m-0 font-semibold" style={{ color: probabilityColor(classification.severity) }}>
                       Flood Probability: {(classification.probability * 100).toFixed(0)}% ({classification.severity})
                     </p>
                   )}
                   <button
                     onClick={(e) => { e.stopPropagation(); if (onAssetClick) onAssetClick(id) }}
-                    className="w-full mt-1 rounded bg-brand px-2 py-1 text-[10px] font-medium text-brand-on hover:bg-brand-hover cursor-pointer"
+                    className="w-full mt-1 rounded bg-brand px-2 py-1.5 text-[13px] font-medium text-brand-on hover:bg-brand-hover cursor-pointer"
                   >
                     Calculate Impact
                   </button>
                 </div>
               </Popup>
-            </CircleMarker>
+            </Marker>
           )
         })}
 
@@ -851,15 +950,15 @@ export function FloodArrivalMap({
             >
               <Popup>
                 <div className="space-y-1 min-w-[160px]">
-                  <p className="text-xs font-bold m-0">{w.station}</p>
-                  {w.river && <p className="text-[10px] text-ink-muted m-0">{w.river}</p>}
+                  <p className="text-[13px] font-bold m-0">{w.station}</p>
+                  {w.river && <p className="text-[13px] text-ink-muted m-0">{w.river}</p>}
                   {w.discharge_cusecs != null && (
-                    <p className="text-[10px] m-0">Trigger value: <span className="font-semibold">{w.discharge_cusecs.toLocaleString()}</span></p>
+                    <p className="text-[13px] m-0">Trigger value: <span className="font-semibold">{w.discharge_cusecs.toLocaleString()}</span></p>
                   )}
                   {w.level_ft != null && (
-                    <p className="text-[10px] m-0">Trigger value: <span className="font-semibold">{w.level_ft} ft</span></p>
+                    <p className="text-[13px] m-0">Trigger value: <span className="font-semibold">{w.level_ft} ft</span></p>
                   )}
-                  <p className="text-[10px] m-0">Status: <span className="font-semibold" style={{ color: severityColor }}>{w.severity}</span></p>
+                  <p className="text-[13px] m-0">Status: <span className="font-semibold" style={{ color: severityColor }}>{w.severity}</span></p>
                 </div>
               </Popup>
             </CircleMarker>
@@ -889,11 +988,11 @@ export function FloodArrivalMap({
             >
               <Popup>
                 <div className="space-y-1 min-w-[160px]">
-                  <p className="text-xs font-bold m-0">{marker.station_name}</p>
-                  <p className="text-[10px] text-ink-muted m-0">{marker.river_name}</p>
-                  {marker.discharge_cusecs != null && <p className="text-[10px] m-0">Discharge: <span className="font-semibold">{marker.discharge_cusecs.toLocaleString()} cusecs</span></p>}
-                  {marker.gauge_level_ft != null && <p className="text-[10px] m-0">Level: <span className="font-semibold">{marker.gauge_level_ft} ft</span></p>}
-                  <p className="text-[10px] m-0">Status: <span className="font-semibold" style={{ color: statusColor }}>{marker.flood_status}</span></p>
+                  <p className="text-[13px] font-bold m-0">{marker.station_name}</p>
+                  <p className="text-[13px] text-ink-muted m-0">{marker.river_name}</p>
+                  {marker.discharge_cusecs != null && <p className="text-[13px] m-0">Discharge: <span className="font-semibold">{marker.discharge_cusecs.toLocaleString()} cusecs</span></p>}
+                  {marker.gauge_level_ft != null && <p className="text-[13px] m-0">Level: <span className="font-semibold">{marker.gauge_level_ft} ft</span></p>}
+                  <p className="text-[13px] m-0">Status: <span className="font-semibold" style={{ color: statusColor }}>{marker.flood_status}</span></p>
                 </div>
               </Popup>
             </CircleMarker>

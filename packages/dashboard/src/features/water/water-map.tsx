@@ -6,7 +6,13 @@ import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, Polygon, Tooltip, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { SEVERITY_STYLES, normalizeSeverity, type SeverityLevel } from '@/lib/severity'
-import { DARK_GRAY_TILES, DARK_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
+import { LIGHT_GRAY_TILES, LIGHT_GRAY_ATTRIBUTION, GRAY_TILES_MAX_ZOOM } from '@/lib/map-tiles'
+import {
+  PAKISTAN_MAX_BOUNDS,
+  PAKISTAN_CENTER,
+  PAKISTAN_MIN_ZOOM,
+  PAKISTAN_MAX_ZOOM,
+} from '@/lib/pakistan-map'
 
 type Geo = { type?: string; coordinates?: any }
 
@@ -48,9 +54,9 @@ function FeaturePolygons({
           key={`${feature.regionId}-${i}`}
           positions={ring}
           pathOptions={{
-            color: style.dot,
+            color: style.fill,
             weight: severity === 'Critical' || severity === 'Severe' ? 2.5 : 1.5,
-            fillColor: style.dot,
+            fillColor: style.fill,
             fillOpacity: severity === 'Critical' || severity === 'Severe' ? 0.55 : 0.35,
           }}
           eventHandlers={{ click: () => onSelect?.(feature) }}
@@ -114,15 +120,22 @@ export function WaterMap({ features, height = 520, onSelect }: WaterMapProps) {
   return (
     <div className="relative overflow-hidden rounded-2xl border border-line" style={{ height }}>
       <MapContainer
-        center={[30.0, 69.35]}
-        zoom={5}
+        center={PAKISTAN_CENTER}
+        zoom={6}
+        minZoom={PAKISTAN_MIN_ZOOM}
+        maxZoom={PAKISTAN_MAX_ZOOM}
+        maxBounds={PAKISTAN_MAX_BOUNDS}
+        maxBoundsViscosity={1}
+        worldCopyJump={false}
+        zoomSnap={0.5}
         scrollWheelZoom={false}
         style={{ height: '100%', width: '100%', background: '#0b1220' }}
       >
         <TileLayer
-          attribution={DARK_GRAY_ATTRIBUTION}
-          url={DARK_GRAY_TILES}
+          attribution={LIGHT_GRAY_ATTRIBUTION}
+          url={LIGHT_GRAY_TILES}
           maxZoom={GRAY_TILES_MAX_ZOOM}
+          noWrap={true}
         />
         {features.map((f, idx) => (
           <FeaturePolygons key={`${f.regionId}-${idx}`} feature={f} onSelect={onSelect} />

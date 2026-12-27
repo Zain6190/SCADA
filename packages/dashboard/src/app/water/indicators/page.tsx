@@ -53,8 +53,8 @@ const SEVERITY_COLOR: Record<string, string> = {
 
 const SEVERITY_RANK: Record<string, number> = { Critical: 0, Severe: 1, Stressed: 2, Moderate: 3, Normal: 4 }
 
-const ACTUAL_COLOR = '#38bdf8'
-const PREDICTED_COLOR = '#fbbf24'
+const ACTUAL_COLOR = '#1d7a5f'
+const PREDICTED_COLOR = '#d99a2b'
 
 function severityFromWai(
   wai: number | null,
@@ -77,7 +77,7 @@ const weekEnd = (start: string): string => {
 function SeverityChip({ severity }: { severity?: string | null }) {
   if (!severity) return <span className="text-ink-subtle">—</span>
   return (
-    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${SEVERITY_COLOR[severity] || 'text-ink-muted bg-surface-sunken border-line-strong'}`}>
+    <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${SEVERITY_COLOR[severity] || 'text-ink-muted bg-surface-sunken border-line-strong'}`}>
       {severity}
     </span>
   )
@@ -185,7 +185,7 @@ function TrendArrow({ current, previous }: { current: number; previous: number }
   if (!previous) return null
   const pct = ((current - previous) / previous) * 100
   return (
-    <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${pct > 0 ? 'text-warn' : 'text-brand'}`}>
+    <span className={`inline-flex items-center gap-0.5 text-xs font-medium ${pct > 0 ? 'text-warn' : 'text-brand'}`}>
       {pct > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
       {pct > 0 ? '+' : ''}{pct.toFixed(1)}%
     </span>
@@ -199,7 +199,7 @@ function SourceBadge({ source }: { source: string }) {
     'FFD/PMD': 'bg-warn-soft text-warn border-warn/25',
   }
   return (
-    <span className={`px-1.5 py-0.5 rounded text-[9px] font-medium border ${colors[source] || 'bg-surface-sunken text-ink-muted border-line-strong'}`}>
+    <span className={`px-1.5 py-0.5 rounded text-xs font-medium border ${colors[source] || 'bg-surface-sunken text-ink-muted border-line-strong'}`}>
       {source}
     </span>
   )
@@ -215,13 +215,23 @@ const ORIGIN_COLOR: Record<string, string> = {
 
 function OriginBadge({ origin }: { origin: string }) {
   return (
-    <span className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border ${ORIGIN_COLOR[origin] || 'bg-surface-sunken text-ink-muted border-line-strong'}`}>
+    <span className={`px-1.5 py-0.5 rounded text-xs font-semibold border ${ORIGIN_COLOR[origin] || 'bg-surface-sunken text-ink-muted border-line-strong'}`}>
       {origin}
     </span>
   )
 }
 
-// ─── WAI: national summary ─────────────────────────────────────────────────
+// ─── WAI: national headline ────────────────────────────────────────────────
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+function monthLabel(week: string): string {
+  const [y, m] = week.split('-').map(Number)
+  return m >= 1 && m <= 12 ? `${MONTH_NAMES[m - 1]} ${y}` : week
+}
 
 function NationalWaiCard({
   rows, week, thresholds,
@@ -240,40 +250,100 @@ function NationalWaiCard({
     (a, b) => (SEVERITY_RANK[a[0]] ?? 9) - (SEVERITY_RANK[b[0]] ?? 9),
   )
   const national = severityFromWai(avg, thresholds)
+  // WAI is a monthly index; until the month closes (complete period, VALID
+  // quality) the published score is provisional and labelled as such.
+  const provisional = rows.some(
+    r => r.is_complete_period === false
+      || (r.quality_status || r.data_quality || '').toUpperCase() === 'PARTIAL',
+  )
+  const worst = [...scored].sort((a, b) => Number(a.wai_score) - Number(b.wai_score)).slice(0, 3)
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-center gap-2 mb-3">
-        <Activity className="h-4 w-4 text-brand" />
-        <h2 className="text-sm font-semibold text-ink">Water Availability Index — national</h2>
-        <SeverityChip severity={national} />
-        <span className="ml-auto text-[11px] font-mono text-ink-subtle">week {week} · {rows.length} regions</span>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+    <div className="rounded-xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         <div>
-          <div className="text-ink-subtle">Avg WAI</div>
-          <div className="text-2xl font-bold text-ink">{avg != null ? avg.toFixed(1) : '—'}</div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+            <Activity className="h-4 w-4 text-brand" />
+            National WAI — {monthLabel(week)}
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-5xl font-bold leading-none text-ink">
+              {avg != null ? avg.toFixed(1) : '—'}
+            </span>
+            <span className="text-base text-ink-subtle">/ 100</span>
+            <SeverityChip severity={national} />
+          </div>
+          <p className="mt-2 text-sm text-ink-muted">
+            {provisional
+              ? 'Provisional — month incomplete; final score after month close and the next GEE fetch.'
+              : 'Complete period.'}
+            {' '}Week of {week} · {rows.length} regions.
+          </p>
         </div>
-        <div>
-          <div className="text-ink-subtle mb-1">Severity spread</div>
-          <div className="flex flex-wrap gap-1">
+        <div className="min-w-48">
+          <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Severity spread</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
             {severities.map(([sev, n]) => (
-              <span key={sev} className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${SEVERITY_COLOR[sev] || 'text-ink-muted border-line-strong'}`}>
+              <span key={sev} className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${SEVERITY_COLOR[sev] || 'text-ink-muted border-line-strong'}`}>
                 {n} {sev}
               </span>
             ))}
-            {!severities.length && <span className="text-ink-subtle">—</span>}
+            {!severities.length && <span className="text-sm text-ink-subtle">—</span>}
           </div>
-        </div>
-        <div>
-          <div className="text-ink-subtle">Rainfall / ET</div>
-          <div className="font-mono text-ink-muted">Awaiting finalized CHIRPS/ERA5 (source lag)</div>
-        </div>
-        <div>
-          <div className="text-ink-subtle">Surface water</div>
-          <div className="font-mono text-ink-muted">Synced weekly from Sentinel-2</div>
+          {worst.length > 0 && (
+            <p className="mt-2 text-sm text-ink-muted">
+              Lowest: {worst.map(r => Number(r.wai_score).toFixed(0)).join(' · ')} / 100
+            </p>
+          )}
         </div>
       </div>
+    </div>
+  )
+}
+
+// Observed satellite inputs behind the WAI, averaged over the regions that
+// actually reported them this period. Missing inputs say so (source lag) —
+// they are never filled in.
+function ObservedInputsRow({ rows }: { rows: WaterIndicator[] }) {
+  const avgOf = (pick: (r: WaterIndicator) => number | null | undefined) => {
+    const vals = rows.map(pick).filter((v): v is number => v != null)
+    return vals.length
+      ? { avg: vals.reduce((a, b) => a + Number(b), 0) / vals.length, n: vals.length }
+      : null
+  }
+  const surface = avgOf(r => r.surface_water_change_pct)
+  const rain = avgOf(r => r.rainfall_mm_30day)
+  const et = avgOf(r => r.et_mm_8day)
+
+  const items = [
+    {
+      label: 'Surface water change',
+      value: surface ? `${surface.avg > 0 ? '+' : ''}${surface.avg.toFixed(1)}%` : null,
+      detail: surface ? `avg of ${surface.n} of ${rows.length} regions · Sentinel-2` : 'not reported this period',
+    },
+    {
+      label: 'Rainfall, last 30 days',
+      value: rain ? `${rain.avg.toFixed(1)} mm` : null,
+      detail: rain ? `avg of ${rain.n} of ${rows.length} regions · CHIRPS` : 'source lag — not finalized',
+    },
+    {
+      label: 'Evapotranspiration, 8 days',
+      value: et ? `${et.avg.toFixed(1)} mm` : null,
+      detail: et ? `avg of ${et.n} of ${rows.length} regions · ERA5` : 'source lag — not finalized',
+    },
+  ]
+
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {items.map(item => (
+        <div key={item.label} className="rounded-xl border border-line bg-surface p-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">{item.label}</div>
+          <div className="mt-1 text-3xl font-bold text-ink">
+            {item.value ?? <span className="text-lg font-semibold text-warn">Awaiting data</span>}
+          </div>
+          <div className="mt-1 text-sm text-ink-muted">{item.detail}</div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -297,90 +367,85 @@ interface DetailRow {
   n: number
 }
 
-function PredictedVsActualCard({
-  predictions, indicators, thresholds,
-}: {
-  predictions: WaterPrediction[]
-  indicators: WaterIndicator[]
-  thresholds?: WaiThresholdsResponse
-}) {
-  const [selected, setSelected] = useState<string>('national')
+interface PvaData {
+  chartData: ChartPoint[]
+  detail: DetailRow[]
+  modelVersions: string
+  regionOptions: Array<[number, string]>
+}
 
-  const targetWeeks = useMemo(
-    () => Array.from(new Set(predictions.map(p => p.target_week_start_date))).sort(),
-    [predictions],
-  )
-
-  const rows = useMemo(
-    () => (selected === 'national' ? predictions : predictions.filter(p => String(p.region_id) === selected)),
-    [predictions, selected],
-  )
+// Predicted-vs-actual computation, shared by the overview chart and the
+// validation-tab detail table so both always show the same numbers.
+function buildPredictedVsActual(
+  predictions: WaterPrediction[],
+  indicators: WaterIndicator[],
+  thresholds: WaiThresholdsResponse | undefined,
+  selected: string,
+): PvaData {
+  const targetWeeks = Array.from(new Set(predictions.map(p => p.target_week_start_date))).sort()
+  const rows = selected === 'national'
+    ? predictions
+    : predictions.filter(p => String(p.region_id) === selected)
 
   // Actual WAI by (region, week); national line = average across regions.
-  const actualByWeek = useMemo(() => {
-    const scoped = selected === 'national'
-      ? indicators
-      : indicators.filter(i => String(i.region_id) === selected)
-    const byWeek = new Map<string, number[]>()
-    for (const i of scoped) {
-      if (i.wai_score == null) continue
-      const list = byWeek.get(i.week_start_date) || []
-      list.push(Number(i.wai_score))
-      byWeek.set(i.week_start_date, list)
-    }
-    const avgMap = new Map<string, number>()
-    byWeek.forEach((vals, wk) => avgMap.set(wk, vals.reduce((a, b) => a + b, 0) / vals.length))
-    return avgMap
-  }, [indicators, selected])
+  const scoped = selected === 'national'
+    ? indicators
+    : indicators.filter(i => String(i.region_id) === selected)
+  const byWeek = new Map<string, number[]>()
+  for (const i of scoped) {
+    if (i.wai_score == null) continue
+    const list = byWeek.get(i.week_start_date) || []
+    list.push(Number(i.wai_score))
+    byWeek.set(i.week_start_date, list)
+  }
+  const actualByWeek = new Map<string, number>()
+  byWeek.forEach((vals, wk) => actualByWeek.set(wk, vals.reduce((a, b) => a + b, 0) / vals.length))
 
-  const chartData: ChartPoint[] = useMemo(() => {
-    const weeks = new Set<string>(targetWeeks)
-    actualByWeek.forEach((_v, wk) => weeks.add(wk))
-    const sorted = Array.from(weeks).sort()
-    const predByWeek = new Map<string, number[]>()
-    for (const p of rows) {
-      if (p.predicted_wai_score == null) continue
-      const list = predByWeek.get(p.target_week_start_date) || []
-      list.push(Number(p.predicted_wai_score))
-      predByWeek.set(p.target_week_start_date, list)
+  const weeks = new Set<string>(targetWeeks)
+  actualByWeek.forEach((_v, wk) => weeks.add(wk))
+  const predByWeek = new Map<string, number[]>()
+  for (const p of rows) {
+    if (p.predicted_wai_score == null) continue
+    const list = predByWeek.get(p.target_week_start_date) || []
+    list.push(Number(p.predicted_wai_score))
+    predByWeek.set(p.target_week_start_date, list)
+  }
+  const chartData: ChartPoint[] = Array.from(weeks).sort().map(wk => {
+    const act = actualByWeek.get(wk)
+    const pred = predByWeek.get(wk)
+    return {
+      week: wk.slice(0, 7),
+      actual: act != null ? Math.round(act * 10) / 10 : null,
+      predicted: pred && pred.length
+        ? Math.round((pred.reduce((a, b) => a + b, 0) / pred.length) * 10) / 10
+        : null,
     }
-    return sorted.map(wk => {
-      const act = actualByWeek.get(wk)
-      const pred = predByWeek.get(wk)
-      return {
-        week: wk.slice(0, 7),
-        actual: act != null ? Math.round(act * 10) / 10 : null,
-        predicted: pred && pred.length
-          ? Math.round((pred.reduce((a, b) => a + b, 0) / pred.length) * 10) / 10
-          : null,
-      }
-    })
-  }, [targetWeeks, actualByWeek, rows])
+  })
 
   // Detail rows: per-target-week predicted vs actual.
-  const detail = useMemo(() => {
-    if (selected === 'national') {
-      return targetWeeks.map(wk => {
-        const wkRows = rows.filter(p => p.target_week_start_date === wk)
-        if (!wkRows.length) return null
-        const predVals = wkRows.filter(p => p.predicted_wai_score != null).map(p => Number(p.predicted_wai_score))
-        const actVals = wkRows.filter(p => p.actual_wai_score != null).map(p => Number(p.actual_wai_score))
-        const avgPred = predVals.length ? predVals.reduce((a, b) => a + b, 0) / predVals.length : null
-        const avgAct = actVals.length ? actVals.reduce((a, b) => a + b, 0) / actVals.length : null
-        const confs = wkRows.filter(p => p.confidence != null).map(p => Number(p.confidence))
-        return {
-          week: wk,
-          predicted: avgPred,
-          predictedSeverity: severityFromWai(avgPred, thresholds),
-          actual: avgAct,
-          actualSeverity: severityFromWai(avgAct, thresholds),
-          error: avgPred != null && avgAct != null ? Math.abs(avgAct - avgPred) : null,
-          confidence: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null,
-          n: wkRows.length,
-        }
-      }).filter(Boolean) as DetailRow[]
-    }
-    return rows.map(p => ({
+  let detail: DetailRow[]
+  if (selected === 'national') {
+    detail = targetWeeks.map(wk => {
+      const wkRows = rows.filter(p => p.target_week_start_date === wk)
+      if (!wkRows.length) return null
+      const predVals = wkRows.filter(p => p.predicted_wai_score != null).map(p => Number(p.predicted_wai_score))
+      const actVals = wkRows.filter(p => p.actual_wai_score != null).map(p => Number(p.actual_wai_score))
+      const avgPred = predVals.length ? predVals.reduce((a, b) => a + b, 0) / predVals.length : null
+      const avgAct = actVals.length ? actVals.reduce((a, b) => a + b, 0) / actVals.length : null
+      const confs = wkRows.filter(p => p.confidence != null).map(p => Number(p.confidence))
+      return {
+        week: wk,
+        predicted: avgPred,
+        predictedSeverity: severityFromWai(avgPred, thresholds),
+        actual: avgAct,
+        actualSeverity: severityFromWai(avgAct, thresholds),
+        error: avgPred != null && avgAct != null ? Math.abs(avgAct - avgPred) : null,
+        confidence: confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null,
+        n: wkRows.length,
+      }
+    }).filter(Boolean) as DetailRow[]
+  } else {
+    detail = rows.map(p => ({
       week: p.target_week_start_date,
       predicted: p.predicted_wai_score != null ? Number(p.predicted_wai_score) : null,
       predictedSeverity: p.predicted_severity || null,
@@ -390,39 +455,51 @@ function PredictedVsActualCard({
       confidence: p.confidence != null ? Number(p.confidence) : null,
       n: 1,
     })).sort((a, b) => b.week.localeCompare(a.week))
-  }, [rows, targetWeeks, selected, thresholds])
+  }
 
-  const modelVersions = useMemo(
-    () => Array.from(new Set(rows.map(p => p.model_version))).join(', ') || '—',
-    [rows],
-  )
+  return {
+    chartData,
+    detail,
+    modelVersions: Array.from(new Set(rows.map(p => p.model_version))).join(', ') || '—',
+    regionOptions: Array.from(
+      new Map(predictions.map(p => [p.region_id, p.region_name || `Region ${p.region_id}`])).entries(),
+    ).sort((a, b) => a[1].localeCompare(b[1])),
+  }
+}
 
+function PredictedVsActualChart({
+  data, selected, onSelect,
+}: {
+  data: PvaData
+  selected: string
+  onSelect: (v: string) => void
+}) {
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-center gap-2 mb-1 flex-wrap">
-        <LineIcon className="h-4 w-4 text-warn" />
-        <h2 className="text-sm font-semibold text-ink">Predicted vs actual WAI</h2>
-        <span className="text-[11px] text-ink-subtle">model {modelVersions}</span>
+        <LineIcon className="h-4 w-4 text-brand" />
+        <h2 className="text-base font-semibold text-ink">National WAI — predicted vs actual</h2>
+        <span className="text-xs text-ink-subtle">model {data.modelVersions}</span>
         <select
           value={selected}
-          onChange={e => setSelected(e.target.value)}
-          className="ml-auto rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink focus:outline-none focus:border-brand"
+          onChange={e => onSelect(e.target.value)}
+          className="ml-auto rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-ink focus:outline-none focus:border-brand"
+          aria-label="Region for predicted vs actual chart"
         >
           <option value="national">National (avg)</option>
-          {Array.from(new Map(predictions.map(p => [p.region_id, p.region_name || `Region ${p.region_id}`])).entries())
-            .sort((a, b) => a[1].localeCompare(b[1]))
-            .map(([id, name]) => (
-              <option key={id} value={String(id)}>{name}</option>
-            ))}
+          {data.regionOptions.map(([id, name]) => (
+            <option key={id} value={String(id)}>{name}</option>
+          ))}
         </select>
       </div>
-      <p className="text-[11px] text-ink-subtle mb-3">
+      <p className="text-sm text-ink-subtle mb-3">
         Solid = observed indicator · dashed = model prediction · gaps mean no data, never zero.
+        Scored detail is under Validation &amp; trust.
       </p>
 
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+          <LineChart data={data.chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--chart-grid))" />
             <XAxis dataKey="week" tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
             <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: 'rgb(var(--chart-axis))' }} />
@@ -437,19 +514,34 @@ function PredictedVsActualCard({
           </LineChart>
         </ResponsiveContainer>
       </div>
+    </div>
+  )
+}
 
-      <div className="overflow-x-auto mt-3">
-        <table className="w-full text-xs">
+// Scored predicted-vs-actual rows. Lives in the Validation & trust tab;
+// backtest/validation numbers stay apart from the live headline.
+function PredictedVsActualTable({ detail }: { detail: DetailRow[] }) {
+  return (
+    <div className="rounded-xl border border-line bg-surface overflow-hidden">
+      <div className="px-4 py-3 border-b border-line">
+        <h2 className="text-base font-semibold text-ink">Predicted vs actual WAI — scored weeks</h2>
+        <p className="text-sm text-ink-subtle">
+          Each target week is scored against the observed indicator once the week completes.
+          Rows stay <span className="text-warn font-semibold">AWAITING ACTUAL</span> until then — no number is invented.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line">
-              <th className="px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Target week</th>
-              <th className="px-3 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Predicted WAI</th>
-              <th className="px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Predicted severity</th>
-              <th className="px-3 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Actual WAI</th>
-              <th className="px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Actual severity</th>
-              <th className="px-3 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">|Error|</th>
-              <th className="px-3 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Confidence</th>
-              <th className="px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Status</th>
+              <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Target week</th>
+              <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Predicted WAI</th>
+              <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Predicted severity</th>
+              <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Actual WAI</th>
+              <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Actual severity</th>
+              <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">|Error|</th>
+              <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Confidence</th>
+              <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -464,8 +556,8 @@ function PredictedVsActualCard({
                 <td className="px-3 py-2 text-right font-mono text-ink-muted">{d.confidence != null ? `${(d.confidence * 100).toFixed(1)}%` : '—'}</td>
                 <td className="px-3 py-2">
                   {d.actual != null
-                    ? <span className="text-[10px] font-semibold text-ok">SCORED</span>
-                    : <span className="text-[10px] font-semibold text-warn">AWAITING ACTUAL</span>}
+                    ? <span className="text-xs font-semibold text-ok">SCORED</span>
+                    : <span className="text-xs font-semibold text-warn">AWAITING ACTUAL</span>}
                 </td>
               </tr>
             ))}
@@ -510,21 +602,21 @@ function UpcomingCard({ predictions }: { predictions: WaterPrediction[] }) {
       <div className="flex items-center gap-2 mb-3">
         <TrendingUp className="h-4 w-4 text-warn" />
         <h2 className="text-sm font-semibold text-ink">Next predicted week</h2>
-        <span className="ml-auto text-[11px] font-mono text-ink-subtle">{upcoming.week} · {upcoming.model}</span>
+        <span className="ml-auto text-xs font-mono text-ink-subtle">{upcoming.week} · {upcoming.model}</span>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
         <div>
           <div className="text-ink-subtle">Avg predicted WAI</div>
-          <div className="text-2xl font-bold text-ink">{upcoming.avg != null ? upcoming.avg.toFixed(1) : '—'}</div>
+          <div className="text-4xl font-bold text-ink">{upcoming.avg != null ? upcoming.avg.toFixed(1) : '—'}</div>
           {upcoming.min != null && (
-            <div className="text-[10px] text-ink-subtle">range {upcoming.min.toFixed(1)} – {upcoming.max?.toFixed(1)}</div>
+            <div className="text-xs text-ink-subtle">range {upcoming.min.toFixed(1)} – {upcoming.max?.toFixed(1)}</div>
           )}
         </div>
         <div>
           <div className="text-ink-subtle mb-1">Predicted severity</div>
           <div className="flex flex-wrap gap-1">
             {upcoming.severities.map(([sev, n]) => (
-              <span key={sev} className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${SEVERITY_COLOR[sev] || 'text-ink-muted border-line-strong'}`}>
+              <span key={sev} className={`px-1.5 py-0.5 rounded text-xs font-semibold border ${SEVERITY_COLOR[sev] || 'text-ink-muted border-line-strong'}`}>
                 {n} {sev}
               </span>
             ))}
@@ -533,7 +625,7 @@ function UpcomingCard({ predictions }: { predictions: WaterPrediction[] }) {
         <div>
           <div className="text-ink-subtle">Model-reported confidence</div>
           <div className="font-mono text-ink">{upcoming.conf != null ? `${(upcoming.conf * 100).toFixed(1)}%` : '-'}</div>
-          <div className="text-[9px] text-ink-subtle">not an empirical hit rate</div>
+          <div className="text-xs text-ink-subtle">not an empirical hit rate</div>
         </div>
         <div>
           <div className="text-ink-subtle">Regions covered</div>
@@ -610,7 +702,7 @@ function WaiTrustPanel() {
 
   if (todayLoading || validationLoading) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-4 text-[11px] text-ink-subtle">
+      <div className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-subtle">
         Running independent WAI checks…
       </div>
     )
@@ -618,7 +710,7 @@ function WaiTrustPanel() {
 
   if (!today) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-4 text-[11px] text-ink-subtle">
+      <div className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-subtle">
         WAI trust checks unavailable{todayError ? ' (service did not return a result)' : ''}.
       </div>
     )
@@ -636,70 +728,70 @@ function WaiTrustPanel() {
         <Badge tone={today.verdict === 'MISMATCH' ? 'crit' : today.verdict === 'VERIFIED' ? 'ok' : today.verdict === 'PROVISIONAL' ? 'warn' : 'neutral'}>
           {today.verdict_label}
         </Badge>
-        <span className="ml-auto text-[11px] font-mono text-ink-subtle">
+        <span className="ml-auto text-xs font-mono text-ink-subtle">
           checked {today.as_of.slice(0, 19).replace('T', ' ')} UTC
         </span>
       </div>
-      <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">{today.verdict_detail}</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-muted">{today.verdict_detail}</p>
 
       <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="rounded-lg border border-line bg-surface-alt p-3">
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+          <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-ink-subtle">
             <Target className="h-3.5 w-3.5" /> Published score
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-ink">{fmt.num(today.national_avg_wai)}</span>
             <SeverityChip severity={today.national_severity} />
           </div>
-          <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+          <div className="mt-1 text-xs font-mono text-ink-subtle">
             week {today.week_start_date} · {today.regions_monitored} regions
           </div>
-          <div className="mt-1 text-[10px] text-ink-subtle">
+          <div className="mt-1 text-xs text-ink-subtle">
             {provenance.is_complete_period ? 'Complete period' : 'Partial period — rainfall/ET not finalized'}
           </div>
         </div>
 
         <div className="rounded-lg border border-line bg-surface-alt p-3">
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+          <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-ink-subtle">
             <ArrowLeftRight className="h-3.5 w-3.5" /> Raw-source re-derivation
           </div>
           <div className="mt-1 flex items-center gap-2">
             <Badge tone={CROSS_TONE[cross.status]}>{cross.status.replace(/_/g, ' ')}</Badge>
           </div>
-          <div className="mt-1 text-[10px] font-mono text-ink-muted">
+          <div className="mt-1 text-xs font-mono text-ink-muted">
             {cross.compared ? `${cross.matched}/${cross.compared} within ±${cross.tolerance}` : 'no comparable rows'}
             {cross.max_abs_delta != null ? ` · max Δ ${cross.max_abs_delta.toFixed(2)}` : ''}
           </div>
-          <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+          <div className="mt-1 text-xs font-mono text-ink-subtle">
             raw through {cross.source_latest_month ?? '—'} · last verified {today.last_verified_week ?? '—'}
           </div>
         </div>
 
         <div className="rounded-lg border border-line bg-surface-alt p-3">
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+          <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-ink-subtle">
             <LineIcon className="h-3.5 w-3.5" /> Forecast accuracy
           </div>
           {validation ? (
             <>
               <div className="mt-1 flex items-center gap-2">
                 <span className="text-2xl font-bold text-ink">{fmt.num(validation.mae, 2)}</span>
-                <span className="text-[10px] text-ink-subtle">MAE</span>
+                <span className="text-xs text-ink-subtle">MAE</span>
                 <Badge tone={RELIABILITY_TONE[validation.reliability.tier] ?? 'neutral'}>
                   {validation.reliability.label}
                 </Badge>
               </div>
-              <div className="mt-1 text-[10px] font-mono text-ink-muted">
+              <div className="mt-1 text-xs font-mono text-ink-muted">
                 hit@10 <span className="font-semibold text-ink">{fmt.pct(validation.hit_rate_10)}</span> · MAPE {fmt.num(validation.mape, 1)}% · bias {fmt.signed(validation.bias)}
               </div>
-              <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+              <div className="mt-1 text-xs font-mono text-ink-subtle">
                 model-reported conf {fmt.pct(validation.mean_confidence)} · calibration gap {fmt.pct(validation.calibration_gap)}
               </div>
               {validation.severity_n > 0 && (
-                <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+                <div className="mt-1 text-xs font-mono text-ink-subtle">
                   severity exact {fmt.pct(validation.severity_accuracy)} · within-one {fmt.pct(validation.severity_within_one)} · {validation.severity_n} scored
                 </div>
               )}
-              <div className="mt-1 text-[10px] font-mono text-ink-subtle">
+              <div className="mt-1 text-xs font-mono text-ink-subtle">
                 {validation.n_scored} scored · {validation.n_pending} pending · latest {validation.latest_scored_week ?? '—'}
                 {validation.band_coverage_80 != null
                   ? ` · interval ${fmt.pct(validation.band_coverage_80)}`
@@ -707,15 +799,15 @@ function WaiTrustPanel() {
               </div>
             </>
           ) : (
-            <div className="mt-2 text-[10px] text-ink-subtle">No validation data available.</div>
+            <div className="mt-2 text-xs text-ink-subtle">No validation data available.</div>
           )}
         </div>
 
         <div className="rounded-lg border border-line bg-surface-alt p-3">
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-ink-subtle">
+          <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-ink-subtle">
             <Database className="h-3.5 w-3.5" /> Provenance
           </div>
-          <div className="mt-1 space-y-0.5 text-[10px] font-mono text-ink-muted">
+          <div className="mt-1 space-y-0.5 text-xs font-mono text-ink-muted">
             <div>source {provenance.data_source_version ?? '—'}</div>
             <div>model {provenance.wai_model_version ?? '—'}</div>
             <div>provider {provenance.data_provider ?? '—'}</div>
@@ -725,22 +817,22 @@ function WaiTrustPanel() {
             </div>
           </div>
           {provenance.source_snapshot_matches === false && (
-            <div className="mt-1 text-[10px] font-semibold text-crit">
+            <div className="mt-1 text-xs font-semibold text-crit">
               Source snapshot hash mismatch
             </div>
           )}
           {provenance.source_snapshot_matches == null && (
-            <div className="mt-1 text-[10px] font-semibold text-warn">
+            <div className="mt-1 text-xs font-semibold text-warn">
               No recorded source snapshot hash
             </div>
           )}
           {provenance.source_observed_in_future && (
-            <div className="mt-1 text-[10px] font-semibold text-warn">
+            <div className="mt-1 text-xs font-semibold text-warn">
               Observed-at is after today (month-end placeholder)
             </div>
           )}
           {provenance.missing_components.length > 0 && (
-            <div className="mt-1 text-[10px] text-ink-subtle">
+            <div className="mt-1 text-xs text-ink-subtle">
               Missing: {provenance.missing_components.join(', ')}
             </div>
           )}
@@ -749,7 +841,7 @@ function WaiTrustPanel() {
 
       <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div>
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
             <ShieldCheck className="h-3.5 w-3.5 text-brand" /> Independent checks
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
@@ -757,8 +849,8 @@ function WaiTrustPanel() {
               <div key={check.key} className="flex gap-2">
                 <CheckIcon status={check.status} />
                 <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-ink-muted">{check.label}</div>
-                  <div className="text-[10px] leading-snug text-ink-subtle">{check.detail}</div>
+                  <div className="text-xs font-medium text-ink-muted">{check.label}</div>
+                  <div className="text-xs leading-snug text-ink-subtle">{check.detail}</div>
                 </div>
               </div>
             ))}
@@ -766,11 +858,11 @@ function WaiTrustPanel() {
         </div>
 
         <div>
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
             <Clock className="h-3.5 w-3.5 text-brand" /> Scored forecast weeks
           </div>
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full text-[10px]">
+            <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-line bg-surface-alt">
                   <th className="px-2 py-1.5 text-left font-medium uppercase tracking-wider text-ink-subtle">Week</th>
@@ -805,7 +897,7 @@ function WaiTrustPanel() {
             </table>
           </div>
           {worst && (
-            <div className="mt-1.5 text-[10px] text-ink-subtle">
+            <div className="mt-1.5 text-xs text-ink-subtle">
               Worst recent miss: <span className="text-ink-muted">{worst.region_name ?? `Region ${worst.region_id}`}</span>{' '}
               {worst.target_week_start_date} · predicted {fmt.num(worst.predicted)} vs actual {fmt.num(worst.actual)} · |Δ| {fmt.num(worst.abs_error)}
             </div>
@@ -814,11 +906,11 @@ function WaiTrustPanel() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <span className="text-[10px] uppercase tracking-wider text-ink-subtle">Recent re-derivations</span>
+        <span className="text-xs uppercase tracking-wider text-ink-subtle">Recent re-derivations</span>
         {today.recent_checks.slice(0, 8).map(check => (
           <span
             key={check.week_start_date}
-            className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${CROSS_CHIP[check.status]}`}
+            className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${CROSS_CHIP[check.status]}`}
             title={`${check.matched}/${check.compared} regions matched`}
           >
             {check.week_start_date} · {check.status.replace(/_/g, ' ')}
@@ -827,7 +919,7 @@ function WaiTrustPanel() {
         ))}
       </div>
 
-      <p className="mt-3 text-[10px] leading-relaxed text-ink-subtle">
+      <p className="mt-3 text-xs leading-relaxed text-ink-subtle">
         Checks are recomputed from the published indicator row, the raw region_features table, and the documented
         WAI weights; they are not copied from the model. Forecast accuracy only counts complete, VALID observed weeks,
         so pending targets stay pending rather than being scored against provisional data.
@@ -840,6 +932,7 @@ function WaiTrustPanel() {
 
 function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; week: string; regions: Region[] }) {
   const [sevFilter, setSevFilter] = useState<string>('ALL')
+  const [showAll, setShowAll] = useState(false)
 
   const nameOf = useMemo(() => {
     const m = new Map<number, string>()
@@ -853,28 +946,29 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
     [rows],
   )
 
+  // Lowest WAI first — the regions needing water most lead the table.
   const sorted = useMemo(() => {
     const list = sevFilter === 'ALL' ? rows : rows.filter(r => r.severity === sevFilter)
-    return [...list].sort((a, b) => {
-      const ra = SEVERITY_RANK[a.severity ?? ''] ?? 9
-      const rb = SEVERITY_RANK[b.severity ?? ''] ?? 9
-      if (ra !== rb) return ra - rb
-      return Number(a.wai_score ?? 999) - Number(b.wai_score ?? 999)
-    })
+    return [...list].sort(
+      (a, b) => Number(a.wai_score ?? 999) - Number(b.wai_score ?? 999),
+    )
   }, [rows, sevFilter])
+
+  const expanded = showAll || sevFilter !== 'ALL'
+  const visible = expanded ? sorted : sorted.slice(0, 5)
 
   return (
     <div className="rounded-xl border border-line bg-surface overflow-hidden">
       <div className="px-4 py-3 border-b border-line flex items-center gap-2 flex-wrap">
         <Table2 className="h-4 w-4 text-brand" />
-        <h2 className="text-sm font-semibold text-ink">All monitored regions</h2>
-        <span className="text-[11px] font-mono text-ink-subtle">week {week} · {rows.length} regions</span>
+        <h2 className="text-base font-semibold text-ink">Regions needing water most</h2>
+        <span className="text-sm text-ink-subtle">lowest WAI first · week {week} · {rows.length} regions</span>
         <div className="ml-auto flex gap-1.5 flex-wrap">
           {['ALL', ...presentSeverities].map(s => (
             <button
               key={s}
               onClick={() => setSevFilter(s)}
-              className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors ${
+              className={`px-2 py-1 rounded text-xs font-semibold border transition-colors ${
                 sevFilter === s
                   ? 'bg-brand-soft text-brand border-brand/25'
                   : 'text-ink-subtle hover:text-ink-muted border-line'
@@ -886,20 +980,20 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
+        <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line">
-              <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Region</th>
-              <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">WAI</th>
-              <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Severity</th>
-              <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Rain 30d</th>
-              <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">ET 8d</th>
-              <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Surface water Δ</th>
-              <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Data status</th>
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Region</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">WAI</th>
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Severity</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Rain 30d</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">ET 8d</th>
+              <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Surface water Δ</th>
+              <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Data status</th>
             </tr>
           </thead>
           <tbody>
-            {sorted.map(r => (
+            {visible.map(r => (
               <tr key={r.region_id} className="border-b border-line last:border-0 hover:bg-surface-alt transition-colors">
                 <td className="px-4 py-2 font-medium text-ink">{nameOf.get(r.region_id) || `Region ${r.region_id}`}</td>
                 <td className="px-4 py-2 text-right font-semibold text-ink">{r.wai_score != null ? Number(r.wai_score).toFixed(1) : '—'}</td>
@@ -907,7 +1001,7 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
                 <td className="px-4 py-2 text-right font-mono text-ink-muted">
                   {r.rainfall_mm_30day != null ? `${Number(r.rainfall_mm_30day).toFixed(0)} mm` : <span className="text-warn">source lag</span>}
                   {r.rainfall_anomaly != null && (
-                    <span className={`ml-1 text-[10px] ${Number(r.rainfall_anomaly) < 0 ? 'text-crit' : 'text-ok'}`}>
+                    <span className={`ml-1 text-xs ${Number(r.rainfall_anomaly) < 0 ? 'text-crit' : 'text-ok'}`}>
                       {Number(r.rainfall_anomaly) > 0 ? '+' : ''}{Number(r.rainfall_anomaly).toFixed(0)}%
                     </span>
                   )}
@@ -920,18 +1014,26 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
                     ? `${Number(r.surface_water_change_pct) > 0 ? '+' : ''}${Number(r.surface_water_change_pct).toFixed(1)}%`
                     : '—'}
                 </td>
-                <td className="px-4 py-2 text-[10px] font-mono text-ink-subtle">
+                <td className="px-4 py-2 text-xs font-mono text-ink-subtle">
                   {r.data_status || '—'}
                   {r.data_quality ? ` · ${r.data_quality}` : ''}
                 </td>
               </tr>
             ))}
-            {!sorted.length && (
+            {!visible.length && (
               <tr><td colSpan={7} className="px-4 py-4 text-center text-ink-subtle">No indicator rows.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+      {sevFilter === 'ALL' && sorted.length > 5 && (
+        <button
+          onClick={() => setShowAll(v => !v)}
+          className="block w-full px-4 py-3 text-left text-sm font-semibold text-brand hover:bg-surface-alt transition-colors"
+        >
+          {showAll ? 'Show top 5 only' : `View all ${sorted.length} regions`}
+        </button>
+      )}
     </div>
   )
 }
@@ -939,6 +1041,8 @@ function RegionsTableCard({ rows, week, regions }: { rows: WaterIndicator[]; wee
 // ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function IndicatorsPage() {
+  const [tab, setTab] = useState<'overview' | 'flows' | 'validation'>('overview')
+  const [pvaSelected, setPvaSelected] = useState<string>('national')
   const [selectedProvince, setSelectedProvince] = useState<string | null>(null)
   const { data: thresholds } = useWaiThresholds()
 
@@ -1025,13 +1129,20 @@ export default function IndicatorsPage() {
     return map
   }, [regions])
 
+  const pva = useMemo(
+    () => (predictions && indicators
+      ? buildPredictedVsActual(predictions, indicators, thresholds, pvaSelected)
+      : null),
+    [predictions, indicators, thresholds, pvaSelected],
+  )
+
   return (
     <AppShell>
       <div className="space-y-5">
         <PageHeader
           title="Indicators"
           sources={['wai', 'irsa']}
-          description="WAI actual vs predicted, all monitored regions, and observed flows — every source labelled."
+          description="Monthly water availability (WAI), without the validation wall — detail is one tab away."
           icon={<Activity className="h-6 w-6" />}
           action={
             <Button variant="ghost" size="sm" onClick={() => refetch()} loading={isFetching}>
@@ -1041,7 +1152,7 @@ export default function IndicatorsPage() {
         />
 
         {/* Freshness strip */}
-        <div className="rounded-xl border border-line bg-surface px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-mono text-ink-subtle">
+        <div className="rounded-xl border border-line bg-surface px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono text-ink-subtle">
           <span>WAI week <span className="text-ink">{latestWeek || '—'}</span> · <span className="text-ink">{latestRows.length}</span> regions</span>
           {latestQuality && (
             <span
@@ -1056,40 +1167,70 @@ export default function IndicatorsPage() {
           <span>Predictions <span className="text-ink">{(predictions || []).length}</span> rows · model <span className="text-ink">{predictions?.[0]?.model_version || '—'}</span></span>
         </div>
 
-        {/* National WAI */}
-        {latestWeek && (
-          <NationalWaiCard rows={latestRows} week={latestWeek} thresholds={thresholds} />
-        )}
-
-        {/* WAI trust: provenance, independent checks, forecast accuracy */}
-        <WaiTrustPanel />
-
-        {/* Predicted vs actual + upcoming */}
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-          <div className="xl:col-span-2">
-            {predictions && indicators && (
-              <PredictedVsActualCard
-                predictions={predictions}
-                indicators={indicators}
-                thresholds={thresholds}
-              />
-            )}
-          </div>
-          <div className="space-y-5">
-            {predictions && <UpcomingCard predictions={predictions} />}
-            <div className="rounded-xl border border-line bg-surface p-4 text-[11px] leading-relaxed text-ink-subtle">
-              <span className="font-semibold text-ink-muted">How to read this:</span> predictions are produced weekly by the
-              XGBoost WAI model; each target week is scored against the observed indicator once the week completes.
-              Rows stay <span className="text-warn font-semibold">AWAITING ACTUAL</span> until then — no number is invented.
-            </div>
-          </div>
+        {/* Tabs: simple default; flows and validation detail behind tabs */}
+        <div className="flex gap-1 rounded-xl border border-line-strong bg-surface-alt p-1 w-fit flex-wrap">
+          {([
+            ['overview', 'Overview'],
+            ['flows', 'Observed flows'],
+            ['validation', 'Validation & trust'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+                tab === key ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* All monitored regions */}
-        {latestWeek && indicators && (
-          <RegionsTableCard rows={latestRows} week={latestWeek} regions={regionList || []} />
+        {tab === 'overview' && (
+          <>
+            {/* National WAI headline */}
+            {latestWeek && (
+              <NationalWaiCard rows={latestRows} week={latestWeek} thresholds={thresholds} />
+            )}
+
+            {/* Observed satellite inputs behind the index */}
+            {latestWeek && <ObservedInputsRow rows={latestRows} />}
+
+            {/* Regions needing water most (top 5 + view all) */}
+            {latestWeek && indicators && (
+              <RegionsTableCard rows={latestRows} week={latestWeek} regions={regionList || []} />
+            )}
+
+            {/* One main chart + next predicted week */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+              <div className="xl:col-span-2">
+                {pva && (
+                  <PredictedVsActualChart data={pva} selected={pvaSelected} onSelect={setPvaSelected} />
+                )}
+              </div>
+              <div className="space-y-5">
+                {predictions && <UpcomingCard predictions={predictions} />}
+                <div className="rounded-xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-subtle">
+                  <span className="font-semibold text-ink-muted">How to read this:</span> WAI is a monthly
+                  satellite index (rainfall, evapotranspiration, surface water) — not a daily flow reading.
+                  Daily flows are on Overview and Station detail. Predictions are scored against the observed
+                  indicator once each target week completes; the scored detail is under Validation &amp; trust.
+                </div>
+              </div>
+            </div>
+          </>
         )}
 
+        {tab === 'validation' && (
+          <>
+            {/* WAI trust: provenance, independent checks, forecast accuracy */}
+            <WaiTrustPanel />
+            {pva && <PredictedVsActualTable detail={pva.detail} />}
+          </>
+        )}
+
+        {tab === 'flows' && (
+          <>
         {/* Observed flow KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
@@ -1099,18 +1240,18 @@ export default function IndicatorsPage() {
             { label: 'Data Sources', value: 'IRSA · Kaggle · FFD', color: 'amber' },
           ].map(kpi => (
             <div key={kpi.label} className="rounded-xl border border-line bg-surface p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle mb-1">{kpi.label}</div>
-              <div className="text-xl font-semibold text-ink">{kpi.value}</div>
+              <div className="text-xs font-medium uppercase tracking-wider text-ink-subtle mb-1">{kpi.label}</div>
+              <div className="text-2xl font-bold text-ink">{kpi.value}</div>
             </div>
           ))}
         </div>
 
         {/* Observed flows section header */}
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-ink">Observed flows by province</h2>
-          <span className="text-[11px] text-ink-subtle">IRSA · Kaggle · FFD/PMD weekly aggregates</span>
+          <h2 className="text-base font-semibold text-ink">Observed flows by province</h2>
+          <span className="text-xs text-ink-subtle">IRSA · Kaggle · FFD/PMD weekly aggregates</span>
           {lastObs && (
-            <span className="ml-auto text-[11px] font-mono font-semibold text-ok">latest observation {lastObs}</span>
+            <span className="ml-auto text-xs font-mono font-semibold text-ok">latest observation {lastObs}</span>
           )}
         </div>
 
@@ -1118,7 +1259,7 @@ export default function IndicatorsPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setSelectedProvince(null)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${!selectedProvince ? 'bg-brand-soft text-brand border border-brand/25' : 'text-ink-subtle hover:text-ink-muted border border-transparent'}`}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${!selectedProvince ? 'bg-brand-soft text-brand border border-brand/25' : 'text-ink-subtle hover:text-ink-muted border border-transparent'}`}
           >
             All Provinces
           </button>
@@ -1126,7 +1267,7 @@ export default function IndicatorsPage() {
             <button
               key={r.province}
               onClick={() => setSelectedProvince(r.province)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${selectedProvince === r.province ? 'bg-brand-soft text-brand border border-brand/25' : 'text-ink-subtle hover:text-ink-muted border border-transparent'}`}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${selectedProvince === r.province ? 'bg-brand-soft text-brand border border-brand/25' : 'text-ink-subtle hover:text-ink-muted border border-transparent'}`}
             >
               {r.province} <span className="text-ink-subtle ml-1">({r.assetCount})</span>
             </button>
@@ -1155,27 +1296,27 @@ export default function IndicatorsPage() {
                   <div className="flex items-center gap-2">
                     <div className="w-3 h-3 rounded-full" style={{ backgroundColor: PROVINCE_COLORS[region.province] || 'rgb(var(--chart-axis))' }} />
                     <h3 className="text-sm font-semibold text-ink">{region.province}</h3>
-                    <span className="text-[10px] text-ink-subtle">{region.assetCount} assets · {region.totalObs.toLocaleString()} obs</span>
+                    <span className="text-xs text-ink-subtle">{region.assetCount} assets · {region.totalObs.toLocaleString()} obs</span>
                     {region.lastObs && (
-                      <span className="text-[10px] font-mono font-semibold text-ok">last obs {region.lastObs.slice(0, 10)}</span>
+                      <span className="text-xs font-mono font-semibold text-ok">last obs {region.lastObs.slice(0, 10)}</span>
                     )}
                   </div>
-                  <p className="text-[11px] text-ink-subtle mt-0.5">{region.assets.join(' · ')}</p>
+                  <p className="text-xs text-ink-subtle mt-0.5">{region.assets.join(' · ')}</p>
                 </div>
                 {latest && (
                   <div className="text-right">
                     <div className="flex items-center gap-4">
                       <div>
-                        <div className="text-[10px] text-ink-subtle uppercase tracking-wider">Avg Inflow</div>
+                        <div className="text-xs text-ink-subtle uppercase tracking-wider">Avg Inflow</div>
                         <div className="text-sm font-semibold text-ink">{fmtNumber(latest.inflow)}</div>
                         <TrendArrow current={latest.inflow} previous={prevInflow} />
                       </div>
                       <div>
-                        <div className="text-[10px] text-ink-subtle uppercase tracking-wider">Avg Outflow</div>
+                        <div className="text-xs text-ink-subtle uppercase tracking-wider">Avg Outflow</div>
                         <div className="text-sm font-semibold text-ink">{fmtNumber(latest.outflow)}</div>
                       </div>
                     </div>
-                    <div className="mt-0.5 text-[10px] font-mono text-ink-subtle">
+                    <div className="mt-0.5 text-xs font-mono text-ink-subtle">
                       week {latest.week} → {weekEnd(latest.week).slice(5)}
                       {region.lastObs ? ` · obs to ${region.lastObs.slice(0, 10)}` : ''}
                     </div>
@@ -1190,17 +1331,17 @@ export default function IndicatorsPage() {
 
               {/* Weekly detail table */}
               <div className="overflow-x-auto max-h-[300px]">
-                <table className="w-full text-xs">
+                <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-surface">
                     <tr className="border-b border-line">
-                      <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Week (mon–sun)</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Obs</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Avg Inflow</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Avg Outflow</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Avg Discharge</th>
-                      <th className="px-4 py-2 text-right text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Assets</th>
-                      <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Sources</th>
-                      <th className="px-4 py-2 text-left text-[10px] font-medium uppercase tracking-wider text-ink-subtle">Origin</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Week (mon–sun)</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Obs</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Avg Inflow</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Avg Outflow</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Avg Discharge</th>
+                      <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Assets</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Sources</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Origin</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1213,7 +1354,7 @@ export default function IndicatorsPage() {
                           <td className="px-4 py-2 font-medium text-ink-muted">
                             {wk}
                             <span className="text-ink-subtle font-normal"> → {weekEnd(wk).slice(5)}</span>
-                            {i === 0 && <span className="ml-1.5 text-[9px] text-brand font-semibold">LATEST</span>}
+                            {i === 0 && <span className="ml-1.5 text-xs text-brand font-semibold">LATEST</span>}
                           </td>
                           <td className="px-4 py-2 text-right text-ink-muted">{w.observations}</td>
                           <td className="px-4 py-2 text-right font-medium text-ink">{fmtNumber(avgIn)}</td>
@@ -1239,6 +1380,8 @@ export default function IndicatorsPage() {
             </div>
           )
         })}
+          </>
+        )}
       </div>
     </AppShell>
   )

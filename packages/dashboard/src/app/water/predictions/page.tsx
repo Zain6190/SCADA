@@ -2,7 +2,7 @@
 // AquaVision Predictions - Flood (XGBoost per-asset) + Water Stress (WAI per-region).
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect } from 'react'
 import { Cpu, RefreshCw, AlertTriangle, FlaskConical, TrendingUp, Activity, Zap, Waves, ClipboardCheck } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
@@ -11,9 +11,12 @@ import { Badge } from '@/components/ui/badge'
 import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
 import { ReliabilityBadge } from '@/features/water/reliability-badge'
-import type { MLPrediction, V2AssetReliability } from '@/features/water/types'
+import type {
+  MLPrediction, OperationalAsset, V2AssetPrediction, V2AssetReliability,
+} from '@/features/water/types'
+import { FORECAST_METHOD, todayFlow } from '@/features/water/forecast-method'
+import { fmtNumber } from '@/lib/format'
 import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
-import { fmtDateTime } from '@/lib/format'
 import V2PredictionsTab from './v2-tab'
 import VerificationTab from './verification-tab'
 import { REFRESH_INTERVAL } from '@/lib/config'
@@ -72,7 +75,13 @@ interface WAIPrediction {
 }
 
 export default function PredictionsPage() {
-  const [tab, setTab] = useState<'v2' | 'flood' | 'wai' | 'verify'>('v2')
+  const [tab, setTab] = useState<'forecasts' | 'verify' | 'advanced'>('forecasts')
+  const [advancedTab, setAdvancedTab] = useState<'v2' | 'flood' | 'wai'>('v2')
+
+  const tabClass = (active: boolean) =>
+    `rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+      active ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:text-ink'
+    }`
 
   return (
     <AppShell>
@@ -80,64 +89,216 @@ export default function PredictionsPage() {
         <PageHeader
           title="Predictions"
           sources={['irsa', 'wai']}
-          description="ML-powered forecasts for flood risk and water stress"
+          description="Forecasts with the method named, and proof of how good they were."
           icon={<TrendingUp className="h-6 w-6" />}
         />
 
         {/* Tabs */}
-        <div className="flex gap-1 rounded-xl border border-line-strong bg-surface-alt p-1 w-fit">
-          <button
-            onClick={() => setTab('v2')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              tab === 'v2'
-                ? 'bg-brand-soft text-brand'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <Zap className="mr-1.5 inline h-4 w-4" />
-            AquaVision v2
+        <div className="flex gap-1 rounded-xl border border-line-strong bg-surface-alt p-1 w-fit flex-wrap">
+          <button onClick={() => setTab('forecasts')} className={tabClass(tab === 'forecasts')}>
+            <Waves className="mr-1.5 inline h-4 w-4" />
+            Forecasts
           </button>
-          <button
-            onClick={() => setTab('flood')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              tab === 'flood'
-                ? 'bg-brand-soft text-brand'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <Cpu className="mr-1.5 inline h-4 w-4" />
-            Flood Predictions
-          </button>
-          <button
-            onClick={() => setTab('wai')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              tab === 'wai'
-                ? 'bg-brand-soft text-brand'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <TrendingUp className="mr-1.5 inline h-4 w-4" />
-            Water Stress Predictions
-          </button>
-          <button
-            onClick={() => setTab('verify')}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              tab === 'verify'
-                ? 'bg-brand-soft text-brand'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
+          <button onClick={() => setTab('verify')} className={tabClass(tab === 'verify')}>
             <ClipboardCheck className="mr-1.5 inline h-4 w-4" />
             Predicted vs Actual
           </button>
+          <button onClick={() => setTab('advanced')} className={tabClass(tab === 'advanced')}>
+            <Cpu className="mr-1.5 inline h-4 w-4" />
+            Advanced
+          </button>
         </div>
 
-        {tab === 'v2' && <V2PredictionsTab />}
-        {tab === 'flood' && <FloodPredictionsTab />}
-        {tab === 'wai' && <WAIPredictionsTab />}
+        {tab === 'forecasts' && <ForecastTableTab />}
         {tab === 'verify' && <VerificationTab />}
+        {tab === 'advanced' && (
+          <div className="space-y-4">
+            <p className="text-sm text-ink-muted">
+              Model internals: per-station v2 detail, flood classifier and WAI model output.
+              The headline forecasts and their track record are on the first two tabs.
+            </p>
+            <div className="flex gap-1 rounded-xl border border-line-strong bg-surface-alt p-1 w-fit flex-wrap">
+              <button onClick={() => setAdvancedTab('v2')} className={tabClass(advancedTab === 'v2')}>
+                <Zap className="mr-1.5 inline h-4 w-4" />
+                AquaVision v2 detail
+              </button>
+              <button onClick={() => setAdvancedTab('flood')} className={tabClass(advancedTab === 'flood')}>
+                <Cpu className="mr-1.5 inline h-4 w-4" />
+                Flood Predictions
+              </button>
+              <button onClick={() => setAdvancedTab('wai')} className={tabClass(advancedTab === 'wai')}>
+                <TrendingUp className="mr-1.5 inline h-4 w-4" />
+                Water Stress Predictions
+              </button>
+            </div>
+            {advancedTab === 'v2' && <V2PredictionsTab />}
+            {advancedTab === 'flood' && <FloodPredictionsTab />}
+            {advancedTab === 'wai' && <WAIPredictionsTab />}
+          </div>
+        )}
       </div>
     </AppShell>
+  )
+}
+
+// ─── Forecasts tab (default): one table, method named ──────────────────────
+
+function MethodPill({ method }: { method?: string | null }) {
+  if (!method) return <span className="text-ink-subtle">—</span>
+  const made = FORECAST_METHOD[method]
+  return (
+    <span
+      title={made?.hint}
+      className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+        method === 'persistence'
+          ? 'border-line-strong bg-surface-sunken text-ink-muted'
+          : 'border-brand/25 bg-brand-soft text-brand'
+      }`}
+    >
+      {made?.label ?? method}
+    </span>
+  )
+}
+
+// Method can differ per horizon (skill gate). One pill when it is the same
+// everywhere; otherwise each horizon is labelled so nothing is hidden.
+function MethodCell({ prediction }: { prediction: V2AssetPrediction }) {
+  const byLead = prediction.model_metadata.method_by_lead ?? {}
+  const methods = [3, 7, 14].map(d => byLead[String(d)] ?? null)
+  const unique = Array.from(new Set(methods.filter(Boolean)))
+  if (unique.length <= 1) return <MethodPill method={unique[0]} />
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {[3, 7, 14].map((d, i) => (
+        <span key={d} className="flex items-center gap-1.5">
+          <span className="text-xs text-ink-subtle">{d}d</span>
+          <MethodPill method={methods[i]} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function ForecastTableTab() {
+  const overviewQuery = useQuery({
+    queryKey: ['v2-national-overview'],
+    queryFn: () => waterApi.getV2NationalOverview(),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  const assetsQuery = useQuery<OperationalAsset[]>({
+    queryKey: ['operational-assets'],
+    queryFn: () => waterApi.getAssets(),
+    staleTime: 5 * 60_000,
+  })
+
+  if (overviewQuery.isPending) return <Spinner label="Loading forecasts" />
+  if (overviewQuery.isError || !overviewQuery.data) {
+    return (
+      <ErrorState
+        title="Forecasts unavailable"
+        message="The forecast service did not return station forecasts. Per-station detail is under Advanced."
+        onRetry={() => void overviewQuery.refetch()}
+      />
+    )
+  }
+
+  const overview = overviewQuery.data
+  const todayById = new Map<number, OperationalAsset>()
+  for (const asset of assetsQuery.data ?? []) todayById.set(asset.id, asset)
+
+  const stations = overview.provinces
+    .flatMap(province => province.assets)
+    .sort((a, b) => a.asset_name.localeCompare(b.asset_name))
+
+  const cell = (prediction: V2AssetPrediction, days: number) => {
+    const value = prediction.predictions[`${days}_day`]?.discharge?.value_cusecs
+    return value != null ? fmtNumber(value, 0) : '—'
+  }
+
+  return (
+    <div className="space-y-4">
+      {overview.critical_alerts.length > 0 && (
+        <div className="space-y-2">
+          {overview.critical_alerts.map((alert, i) => (
+            <div
+              key={i}
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                alert.level === 'CRITICAL'
+                  ? 'border-crit/25 bg-crit-soft text-crit'
+                  : 'border-warn/25 bg-warn-soft text-warn'
+              }`}
+            >
+              <span className="font-semibold">{alert.level}</span>
+              <span className="text-ink-muted"> · {alert.type} · {alert.lead_time}</span>
+              <p className="mt-1 text-ink-muted">{alert.message}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="border-b border-line px-4 py-3">
+          <h2 className="text-base font-semibold text-ink">What will flow be?</h2>
+          <p className="text-sm text-ink-subtle">
+            One number per station and horizon (cusecs), with the method named. Where XGBoost loses to
+            “flow stays as today” (persistence), persistence is shown instead — skill gate.
+            Updated {overview.timestamp.slice(0, 16).replace('T', ' ')} UTC.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line">
+                <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Station</th>
+                <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">Today</th>
+                <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">3 days</th>
+                <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">7 days</th>
+                <th className="px-4 py-2 text-right text-xs font-medium uppercase tracking-wider text-ink-subtle">14 days</th>
+                <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-ink-subtle">Method</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stations.map(prediction => {
+                const asset = todayById.get(prediction.asset_id)
+                const today = todayFlow(asset)
+                return (
+                  <tr key={prediction.asset_id} className="border-b border-line last:border-0 hover:bg-surface-alt transition-colors">
+                    <td className="px-4 py-2.5 font-medium text-ink">
+                      {prediction.asset_name}
+                      {asset?.last_observed_at && (
+                        <span className="block text-xs font-normal text-ink-subtle">
+                          observed {asset.last_observed_at.slice(0, 10)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">
+                      {today != null ? fmtNumber(today, 0) : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{cell(prediction, 3)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{cell(prediction, 7)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{cell(prediction, 14)}</td>
+                    <td className="px-4 py-2.5"><MethodCell prediction={prediction} /></td>
+                  </tr>
+                )
+              })}
+              {stations.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-ink-subtle">
+                    No station forecasts returned.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-line px-4 py-2.5 text-sm text-ink-subtle">
+          Today = latest official reading of the flow being forecast: outflow at Tarbela and Mangla, river flow elsewhere.
+          Every shown forecast is stored in the append-only ledger and scored when the day arrives —
+          backtest and live ledger are kept apart under Predicted vs Actual.
+        </p>
+      </div>
+    </div>
   )
 }
 
@@ -207,15 +368,15 @@ function FloodPredictionsTab() {
       {metadata && (
         <div className="grid gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Model Version</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Model Version</div>
             <div className="mt-1 font-mono text-sm font-bold text-ink">{metadata.model_version}</div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Total Model Files</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Total Model Files</div>
             <div className="mt-1 text-sm font-bold text-ink">{modelStatus?.total_files ?? '—'}</div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Weather Features</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Weather Features</div>
             <div className="mt-1">
               <Badge tone={metadata.weather_features ? 'emerald' : 'slate'}>
                 {metadata.weather_features ? 'Enabled' : 'Disabled'}
@@ -223,7 +384,7 @@ function FloodPredictionsTab() {
             </div>
           </div>
           <div className="rounded-xl border border-line-strong bg-surface-alt p-3">
-            <div className="text-[10px] font-semibold uppercase text-ink-subtle">Log Transform</div>
+            <div className="text-xs font-semibold uppercase text-ink-subtle">Log Transform</div>
             <div className="mt-1">
               <Badge tone={metadata.log_transform ? 'emerald' : 'slate'}>
                 {metadata.log_transform ? 'Active' : 'Off'}
@@ -241,7 +402,7 @@ function FloodPredictionsTab() {
         <button
           onClick={() => trainMutation.mutate()}
           disabled={trainMutation.isPending}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand border border-brand/25 hover:bg-brand-soft transition disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-lg bg-brand-soft px-3 py-1.5 text-sm font-medium text-brand border border-brand/25 hover:bg-brand-soft transition disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${trainMutation.isPending ? 'animate-spin' : ''}`} />
           {trainMutation.isPending ? 'Training...' : 'Retrain Models'}
@@ -310,9 +471,9 @@ function FloodOutlookCard() {
       />
       <CardBody>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-[10px] uppercase text-ink-subtle">
+              <tr className="text-left text-xs uppercase text-ink-subtle">
                 <th className="pb-2 pr-4 font-semibold">Asset</th>
                 <th className="pb-2 pr-4 font-semibold">Flood Probability</th>
                 <th className="pb-2 pr-4 font-semibold">High-Flow Readiness</th>
@@ -344,7 +505,7 @@ function FloodOutlookCard() {
                   </td>
                   <td className="py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                         RISK_COLORS[row.risk] ?? 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
@@ -500,7 +661,7 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
               <div className="text-ink-subtle">Risk Score</div>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-ink">{pred.risk_score}/100</span>
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${RISK_COLORS[pred.risk_level] ?? ''}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RISK_COLORS[pred.risk_level] ?? ''}`}>
                   {pred.risk_level}
                 </span>
               </div>
@@ -557,11 +718,11 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
 
       {/* Weather Context Indicator */}
       <div className="rounded-lg border border-brand/25 bg-brand-soft p-2">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-brand">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-brand">
           <TrendingUp className="h-3 w-3" />
           Weather Context
         </div>
-        <div className="mt-1 grid grid-cols-3 gap-2 text-[10px]">
+        <div className="mt-1 grid grid-cols-3 gap-2 text-xs">
           <div>
             <div className="text-ink-subtle">7-Day Precip</div>
             <div className="font-mono text-ink-muted">{pred.feature_importance?.forecast_precip_7d ? 'Included' : 'N/A'}</div>
@@ -607,10 +768,10 @@ function ModelHealthBar({ assetMeta }: { assetMeta: any }) {
 
   return (
     <div className="mt-3 border-t border-line pt-3">
-      <div className="mb-2 text-[10px] font-semibold uppercase text-ink-subtle">Trained Models</div>
+      <div className="mb-2 text-xs font-semibold uppercase text-ink-subtle">Trained Models</div>
       <div className="space-y-1">
         {entries.map(([key, m]: [string, any]) => (
-          <div key={key} className="flex items-center justify-between rounded bg-surface-alt px-2 py-1 text-[10px]">
+          <div key={key} className="flex items-center justify-between rounded bg-surface-alt px-2 py-1 text-xs">
             <span className="text-ink-muted">{m.model_type} ({m.horizon}d)</span>
             <div className="flex items-center gap-2">
               <span className="text-ink-subtle">R²={m.r2?.toFixed(3) ?? '—'}</span>
