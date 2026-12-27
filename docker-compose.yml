@@ -87,6 +87,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required - copy .env.example to .env and set your Neon connection string}
       ML_PIPELINE_ROOT: /ml-pipeline
+      # Automatic retraining replaces proven models with uncompared ones.
+      WEEKLY_RETRAIN: ${WEEKLY_RETRAIN:-false}
       GEE_PROJECT: ${GEE_PROJECT:-}
       GEE_SERVICE_ACCOUNT_FILE: /run/secrets/gee/service-account.json
     volumes:
