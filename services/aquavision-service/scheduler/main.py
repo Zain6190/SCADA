@@ -491,6 +491,21 @@ def job_refresh_weather():
             release_pipeline_lock(session, pipeline_type)
 
 
+def schedule_weekly_retrain() -> bool:
+    """Off unless WEEKLY_RETRAIN=true.
+
+    Retraining overwrites the installed models with ones nobody has compared to
+    "no change". The skill gate then has no evidence for them, and a live record
+    restarted every week never reaches the 14 forecasts a verdict needs.
+    """
+    if os.getenv("WEEKLY_RETRAIN", "").strip().lower() != "true":
+        logger.info("Weekly retrain is off; new models are installed after they win a comparison")
+        return False
+    schedule.every().sunday.at("03:00").do(job_train_models)
+    schedule.every().sunday.at("03:30").do(job_retrain_all_models)
+    return True
+
+
 def job_retrain_all_models():
     """Batch retrain all FloodPredictor + FloodClassifier models (Sunday 03:30 UTC)."""
     pipeline_type = "RETRAIN_ALL"
@@ -771,11 +786,7 @@ if __name__ == "__main__":
 
     schedule.every().day.at("01:45").do(job_collect_ot_series)
 
-    # ML retrain: weekly on Sunday at 03:00 UTC (08:00 PKT)
-    schedule.every().sunday.at("03:00").do(job_train_models)
-
-    # Batch retrain all models: Sunday 03:30 UTC (08:30 PKT)
-    schedule.every().sunday.at("03:30").do(job_retrain_all_models)
+    schedule_weekly_retrain()
 
     # Batch validate all models: Sunday 03:45 UTC (08:45 PKT)
     schedule.every().sunday.at("03:45").do(job_validate_all_models)
