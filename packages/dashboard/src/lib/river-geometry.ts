@@ -280,6 +280,14 @@ export interface StationReadingLike {
   value: number | null
 }
 
+/** Why a station or district has its severity: a crossed limit, or the high-flow model's chance. */
+export function floodReason(c: { probability?: number | null; basis?: string | null; recommendation?: string | null }): string {
+  if (c.basis === 'limit') return c.recommendation || 'Within its limits'
+  if (c.probability == null) return 'Not rated'
+  const pct = c.probability * 100
+  return `High-flow chance ${pct > 0 && pct < 1 ? 'under 1' : Math.round(pct)}%`
+}
+
 /** The station's official flow: outflow, else river discharge, else inflow. */
 export function stationFlow(asset: StationReadingLike): { label: string; cusecs: number } | null {
   if (asset.outflowCusecs != null) return { label: 'Outflow', cusecs: asset.outflowCusecs }
@@ -305,7 +313,8 @@ export function stationStatus(
   }
 
   const severity = (classification?.severity || '').toUpperCase()
-  if (severity === 'HIGH' || severity === 'CRITICAL' || severity === 'EXTREME') return 'warning'
+  if (severity === 'CRITICAL') return 'critical'
+  if (severity === 'HIGH' || severity === 'EXTREME') return 'warning'
   if (severity === 'MEDIUM' || severity === 'MODERATE') return 'watch'
   if (severity === 'LOW' || severity === 'NONE') return 'normal'
   // A reading exists but nothing to judge it against — grey, not "normal".

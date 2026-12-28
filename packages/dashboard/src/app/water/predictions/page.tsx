@@ -465,7 +465,7 @@ function FloodOutlookCard() {
     <Card>
       <CardHeader
         title="Flood Outlook"
-        subtitle="7-day classifier probability and high-flow readiness — alert gate at 60%"
+        subtitle="Chance that flow reaches the station’s highest 10% in 7 days. Not the chance of a flood."
         icon={<Waves className="h-5 w-5" />}
         accent="bg-crit-soft text-crit"
       />
@@ -475,7 +475,7 @@ function FloodOutlookCard() {
             <thead>
               <tr className="text-left text-xs uppercase text-ink-subtle">
                 <th className="pb-2 pr-4 font-semibold">Asset</th>
-                <th className="pb-2 pr-4 font-semibold">Flood Probability</th>
+                <th className="pb-2 pr-4 font-semibold">High-flow chance</th>
                 <th className="pb-2 pr-4 font-semibold">High-Flow Readiness</th>
                 <th className="pb-2 font-semibold">Forecast Risk</th>
               </tr>
@@ -636,7 +636,7 @@ function PredictionDetails({ pred, status }: { pred: MLPrediction; status?: stri
           </div>
         </div>
         <div>
-          <div className="text-ink-subtle">Flood Probability ({pred.horizon_days}d)</div>
+          <div className="text-ink-subtle">High-flow chance ({pred.horizon_days}d)</div>
           <div className="text-lg font-bold text-ink">
             {pred.flood_probability != null ? `${(pred.flood_probability * 100).toFixed(0)}%` : '—'}
           </div>

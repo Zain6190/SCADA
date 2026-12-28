@@ -449,7 +449,7 @@ function OperationalAlertRow({
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted">
               <span className="text-crit font-medium">Flood:</span>
               <Metric label="Severity" value={alert.flood_severity} />
-              {alert.flood_probability != null && <Metric label="Probability" value={`${(alert.flood_probability * 100).toFixed(0)}%`} />}
+              {alert.flood_probability != null && <Metric label="High-flow chance" value={`${(alert.flood_probability * 100).toFixed(0)}%`} />}
               {alert.flood_recommendation && <span className="text-ink-muted">{alert.flood_recommendation}</span>}
             </div>
           )}

@@ -13,7 +13,7 @@ class TestClassifyFlood(unittest.TestCase):
             warning_level_ft=1200.0,
             critical_level_ft=1210.0,
         )
-        self.assertEqual(result, (0.9, "CRITICAL", "Level at 100% of critical threshold"))
+        self.assertEqual(result, (0.9, "CRITICAL", "Level 1,215.5 ft (warning 1,200 ft, critical 1,210 ft)"))
 
     def test_level_between_warning_and_critical_scales(self):
         result = classify_flood(
@@ -22,7 +22,7 @@ class TestClassifyFlood(unittest.TestCase):
             warning_level_ft=1200.0,
             critical_level_ft=1210.0,
         )
-        self.assertEqual(result, (0.475, "MODERATE", "Level at 50% of critical threshold"))
+        self.assertEqual(result, (0.475, "MODERATE", "Level 1,205.0 ft (warning 1,200 ft, critical 1,210 ft)"))
 
     def test_level_below_warning_classifies_nothing(self):
         result = classify_flood(
@@ -41,7 +41,7 @@ class TestClassifyFlood(unittest.TestCase):
             danger_discharge=150000.0,
         )
         self.assertEqual(
-            result, (0.9, "CRITICAL", "Discharge at 100% of danger threshold")
+            result, (0.9, "CRITICAL", "Flow 160,000 cusecs (warning 100,000, danger 150,000)")
         )
 
     def test_discharge_mid_band_is_high(self):
@@ -52,7 +52,7 @@ class TestClassifyFlood(unittest.TestCase):
             danger_discharge=150000.0,
         )
         self.assertEqual(
-            result, (0.475, "HIGH", "Discharge at 50% of danger threshold")
+            result, (0.475, "HIGH", "Flow 125,000 cusecs (warning 100,000, danger 150,000)")
         )
 
     def test_discharge_below_warning_classifies_nothing(self):
@@ -112,7 +112,7 @@ class TestTerritoryDelegate(unittest.TestCase):
             warning_level_ft=1200.0,
             critical_level_ft=1210.0,
         )
-        self.assertEqual(result, (0.9, "CRITICAL", "Level at 100% of critical threshold"))
+        self.assertEqual(result, (0.9, "CRITICAL", "Level 1,215.5 ft (warning 1,200 ft, critical 1,210 ft)"))
 
     def test_inflow_alone_never_classifies(self):
         result = threshold_flood_classification(
@@ -143,7 +143,7 @@ class TestTerritoryDelegate(unittest.TestCase):
             danger_discharge=150000.0,
         )
         self.assertEqual(
-            result, (0.9, "CRITICAL", "Discharge at 100% of danger threshold")
+            result, (0.9, "CRITICAL", "Flow 160,000 cusecs (warning 100,000, danger 150,000)")
         )
 
 

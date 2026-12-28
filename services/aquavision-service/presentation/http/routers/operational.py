@@ -9,7 +9,7 @@
 # GET  /water/operational/thresholds       - list asset thresholds
 # PUT  /water/operational/thresholds/{id}  - update asset threshold
 # POST /water/operational/evaluate         - trigger threshold evaluation
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -28,7 +28,7 @@ from infrastructure.db.models import (
 )
 from infrastructure.alerts import workflow as alert_workflow
 from infrastructure.thresholds.engine import NON_OFFICIAL_AUTHORITIES, official_observation_clause
-from infrastructure.thresholds.flood_class import classify_flood
+from infrastructure.thresholds.flood_class import MODEL_MAX_AGE_HOURS, can_judge, classify_flood, river_flow
 from infrastructure.auth.jwt import get_current_user
 from infrastructure.auth.rbac import require_permissions
 
@@ -69,6 +69,7 @@ class AssetResponse(BaseModel):
     flood_probability: Optional[float] = None
     flood_severity: Optional[str] = None
     flood_recommendation: Optional[str] = None
+    flood_basis: Optional[str] = None  # model | limit
 
     class Config:
         from_attributes = True
@@ -306,6 +307,8 @@ def list_assets(
             .where(
                 WaterOperationalAlert.asset_id.in_(asset_ids),
                 WaterOperationalAlert.flood_probability.isnot(None),
+                WaterOperationalAlert.created_at
+                >= datetime.now(timezone.utc) - timedelta(hours=MODEL_MAX_AGE_HOURS),
             )
             .distinct(WaterOperationalAlert.asset_id)
             .order_by(
@@ -332,23 +335,26 @@ def list_assets(
             float(asset.critical_level_ft) if asset.critical_level_ft else None
         )
 
-        # Fallback: threshold-based probability if no ML classification exists
-        fp_value, fp_severity, fp_rec = None, None, None
+        # A crossed limit wins; otherwise the high-flow model; otherwise "within limits".
+        fp_value = fp_severity = fp_rec = fp_basis = None
         if flood_prob:
-            fp_value = float(flood_prob.flood_probability) if flood_prob.flood_probability else None
-            fp_severity = flood_prob.flood_severity
-            fp_rec = flood_prob.flood_recommendation
-        elif latest_obs:
-            classified = classify_flood(
-                level=float(latest_obs.water_level_ft) if latest_obs.water_level_ft else None,
-                discharge=float(latest_obs.discharge_cusecs) if latest_obs.discharge_cusecs else None,
-                warning_level_ft=warn_level,
-                critical_level_ft=crit_level,
-                warning_discharge=float(thr.warning_discharge) if thr and thr.warning_discharge else None,
-                danger_discharge=float(thr.danger_discharge) if thr and thr.danger_discharge else None,
-            )
-            if classified:
-                fp_value, fp_severity, fp_rec = classified
+            fp_value, fp_severity = float(flood_prob.flood_probability), flood_prob.flood_severity
+            fp_rec, fp_basis = flood_prob.flood_recommendation, "model"
+        if latest_obs:
+            level = float(latest_obs.water_level_ft) if latest_obs.water_level_ft else None
+            flow = river_flow(latest_obs.discharge_cusecs, latest_obs.inflow_cusecs, latest_obs.outflow_cusecs)
+            limits = {
+                "warning_level_ft": warn_level,
+                "critical_level_ft": crit_level,
+                "warning_discharge": float(thr.warning_discharge) if thr and thr.warning_discharge else None,
+                "danger_discharge": float(thr.danger_discharge) if thr and thr.danger_discharge else None,
+            }
+            crossed = classify_flood(level=level, discharge=flow, **limits)
+            if crossed:
+                fp_value, fp_basis = None, "limit"
+                _, fp_severity, fp_rec = crossed
+            elif not flood_prob and can_judge(level, flow, **limits):
+                fp_severity, fp_basis = "NONE", "limit"
 
         data_age = None
         if latest_obs and latest_obs.observed_at:
@@ -387,6 +393,7 @@ def list_assets(
             flood_probability=fp_value,
             flood_severity=fp_severity,
             flood_recommendation=fp_rec,
+            flood_basis=fp_basis,
         ))
 
     return result

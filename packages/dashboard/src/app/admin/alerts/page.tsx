@@ -364,10 +364,10 @@ function AdminAlertRow({
           {/* Flood Classification */}
           {alert.flood_probability != null && alert.flood_probability > 0 && (
             <div className="mt-2 p-3 rounded-lg bg-crit-soft border border-crit/25">
-              <p className="text-xs font-medium text-crit mb-2">FLOOD CLASSIFICATION</p>
+              <p className="text-xs font-medium text-crit mb-2">HIGH-FLOW MODEL</p>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                 <div>
-                  <p className="text-ink-muted">Probability</p>
+                  <p className="text-ink-muted">High-flow chance</p>
                   <p className="text-ink font-medium">{(alert.flood_probability * 100).toFixed(1)}%</p>
                 </div>
                 <div>

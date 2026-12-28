@@ -119,7 +119,7 @@ class TestFloodTerritoryRollup(unittest.TestCase):
         self.assertNotIn("Swabi", alert_names)
         self.assertEqual(result["alerts"][0]["severity"], "EXTREME")
 
-    def test_danger_zone_marks_towns_assets_and_infrastructure_inside(self):
+    def test_danger_zone_marks_towns_and_stations_inside(self):
         result = build_flood_territory(
             {1: AssetFlood(1, "Tarbela Reservoir", 0.82, "HIGH", "Evacuate low areas")},
             {(1, 4): SegmentImpact(1000, 4, 2)},
@@ -131,8 +131,9 @@ class TestFloodTerritoryRollup(unittest.TestCase):
         self.assertIn("Haripur", names)
         self.assertIn("Khalabat", names)
         self.assertIn("Tarbela Reservoir", names)
-        self.assertEqual(sum(1 for item in haripur if item["kind"] == "bridge"), props["Haripur"]["bridges"])
-        self.assertEqual(sum(1 for item in haripur if item["kind"] == "hospital"), props["Haripur"]["hospitals"])
+        # Bridges and hospitals are counts only; no invented positions on the map.
+        self.assertEqual({item["kind"] for item in haripur}, {"town", "asset"})
+        self.assertGreater(props["Haripur"]["bridges"], 0)
         self.assertTrue(all(item["district"] == "Haripur" for item in haripur))
         self.assertEqual(props["Hyderabad"]["inside"], [])
         self.assertEqual(props["Swabi"]["flood_severity"], "HIGH")

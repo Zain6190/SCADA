@@ -69,6 +69,7 @@ Station **RTU-NOWSHERA** (Kabul), Soft OT ki list se.
 | Model ka R² kya hai? | "0.90 for Tarbela at 3 days on its hold-out. But R² is not our test. The barrage models learned GloFAS, a model product, so their R² says little about official flow. Our test is error against 'no change' on IRSA readings." |
 | Zyada tar jagah "No change" kyun? | "In winter the flow barely changes, so 'no change' is hard to beat. Showing a worse model as AI would be dishonest." |
 | XGBoost kahan jeeta? | "Tarbela at 3 days, Kabul at 3 and 7 days, on official days since 22 July 2026." |
+| Flood Map ka % kya hai? | "The chance that flow reaches the station's highest 10% in the next 7 days. It is not the chance of a flood. Flood warnings come from each station's warning and danger limits." |
 | American data? | "Not used in any number on screen." |
 | Data purana kyun hai? | "IRSA posts each day's PDF around 1 pm on working days; weekend files come together on Monday. The page shows the report date and the last fetch." |
 

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from infrastructure.alerts.workflow import INFO_SEVERITIES
 from infrastructure.db.engine import SessionLocal
+from infrastructure.thresholds.flood_class import river_flow
 from infrastructure.db.models import (
     WaterAsset, WaterAssetThreshold, WaterObservation,
     WaterOperationalAlert, WaterAlertAuditLog, WaterFFDObservation,
@@ -126,7 +127,6 @@ CLEAR_CONDITIONS = {
     AlertType.LEVEL_ABOVE_DANGER: ("water_level_ft", "danger_level_ft", "below"),
     AlertType.LEVEL_ABOVE_CRITICAL: ("water_level_ft", "critical_level_ft", "below"),
     AlertType.HIGH_INFLOW: ("inflow_cusecs", "warning_inflow", "below"),
-    AlertType.HIGH_DISCHARGE: ("discharge_cusecs", "warning_discharge", "below"),
 }
 
 
@@ -205,57 +205,22 @@ def _open_alert_exists(db: Session, asset_id: int, alert_type: str) -> bool:
 
 
 def _flood_classification(asset_id: int):
-    """Flood model output for an asset's recent official history, or Nones."""
-    flood_prob = None
-    flood_sev = None
-    flood_conf = None
-    flood_rec = None
+    """High-flow model output for an asset's recent official history, or Nones."""
     try:
-        from ml.models.flood_classifier import FloodClassifier, classifier_model_path
-        from pathlib import Path
         from infrastructure.db.engine import engine as sa_engine
-        import pandas as pd
-        from decimal import Decimal
-        
-        model_path = classifier_model_path(asset_id, 7)
-        if model_path.exists():
-            clf = FloodClassifier.load(asset_id, model_path)
-            
+        from ml.models.flood_classifier import FloodClassifier, classifier_model_path, recent_official_days
+
+        path = classifier_model_path(asset_id, 7)
+        if path.exists():
             with sa_engine.connect() as conn:
-                from sqlalchemy import text
-                rows = conn.execute(
-                    text("""
-                        SELECT observed_at, inflow_cusecs, outflow_cusecs,
-                               water_level_ft, discharge_cusecs
-                        FROM aquavision.water_observations
-                        WHERE asset_id = :asset_id
-                        AND inflow_cusecs IS NOT NULL
-                        ORDER BY observed_at DESC
-                        LIMIT 60
-                    """),
-                    {"asset_id": asset_id},
-                ).mappings().all()
-            
-            if rows:
-                df = pd.DataFrame(list(reversed(rows)))
-                for col in df.columns:
-                    if df[col].dtype == object:
-                        try:
-                            df[col] = df[col].apply(lambda x: float(x) if isinstance(x, (Decimal, int)) else x)
-                            df[col] = pd.to_numeric(df[col], errors="coerce")
-                        except Exception:
-                            pass
-                
-                pred = clf.predict(df)
-                if "error" not in pred:
-                    flood_prob = pred["flood_probability"]
-                    flood_sev = pred["flood_severity"]
-                    flood_conf = pred["confidence"]
-                    flood_rec = pred["recommendation"]
-                    logger.info(f"Flood classification: probability={flood_prob:.3f}, severity={flood_sev}")
+                days = recent_official_days(conn, asset_id)
+            pred = FloodClassifier.load(asset_id, path).predict(days) if days is not None else {"error": "no data"}
+            if "error" not in pred:
+                return (pred["flood_probability"], pred["flood_severity"],
+                        pred["confidence"], pred["recommendation"])
     except Exception as e:
         logger.warning(f"Failed to run flood classification: {e}")
-    return flood_prob, flood_sev, flood_conf, flood_rec
+    return None, None, None, None
 
 
 def _create_alert(
@@ -543,6 +508,9 @@ def _clear_check(
         rise = _level_rise(db, asset_id, obs)
         return ("level_rise_ft_per_6h", round(rise[0], 3) if rise else None,
                 min(limits) if limits else None)
+
+    if alert_type == AlertType.HIGH_DISCHARGE:
+        return "river_flow_cusecs", _obs_flow(obs), threshold.warning_discharge
 
     if alert_type in CLEAR_CONDITIONS:
         obs_field, thresh_field, _ = CLEAR_CONDITIONS[alert_type]
@@ -842,12 +810,16 @@ def _eval_absolute_inflow(
     return alerts
 
 
+def _obs_flow(obs: WaterObservation) -> Optional[float]:
+    return river_flow(obs.discharge_cusecs, obs.inflow_cusecs, obs.outflow_cusecs)
+
+
 def _eval_absolute_discharge(
     db: Session, asset: WaterAsset, threshold: WaterAssetThreshold, obs: WaterObservation
 ) -> List[Tuple[str, str, str, float, float]]:
-    """Check absolute discharge thresholds (river stations)."""
+    """Check the river flow limits (barrages and river stations)."""
     alerts = []
-    discharge = obs.discharge_cusecs
+    discharge = _obs_flow(obs)
     if discharge is None:
         return alerts
 
@@ -855,14 +827,14 @@ def _eval_absolute_discharge(
         alerts.append((
             AlertType.HIGH_DISCHARGE,
             SEVERITY_CRITICAL,
-            f"{asset.canonical_name}: Discharge {discharge:,.0f} cusecs exceeds DANGER ({threshold.danger_discharge:,.0f} cusecs)",
+            f"{asset.canonical_name}: Flow {discharge:,.0f} cusecs exceeds DANGER ({threshold.danger_discharge:,.0f} cusecs)",
             discharge, threshold.danger_discharge,
         ))
     elif threshold.warning_discharge and discharge >= threshold.warning_discharge:
         alerts.append((
             AlertType.HIGH_DISCHARGE,
             SEVERITY_WARNING,
-            f"{asset.canonical_name}: Discharge {discharge:,.0f} cusecs exceeds WARNING ({threshold.warning_discharge:,.0f} cusecs)",
+            f"{asset.canonical_name}: Flow {discharge:,.0f} cusecs exceeds WARNING ({threshold.warning_discharge:,.0f} cusecs)",
             discharge, threshold.warning_discharge,
         ))
 

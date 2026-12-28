@@ -398,27 +398,17 @@ class FloodClassifier:
         return clf
 
 
-def get_flood_probability(
-    session,
-    asset_id: int,
-    horizon: int = 7,
-) -> Optional[float]:
-    """Latest classifier probability for an asset from recent observations.
+def recent_official_days(session, asset_id: int) -> Optional[pd.DataFrame]:
+    """Last 60 official days of a station, oldest first; None without data.
 
-    Shared by the daily prediction pipeline (persisted on each horizon's
-    forecast row for shadow scoring) and the serving API; returns None when
-    the model or data is missing.
+    Simulator, synthetic and reanalysis rows never feed the model.
     """
-    from decimal import Decimal
-
     from sqlalchemy import text
 
-    path = classifier_model_path(asset_id, horizon)
-    if not path.exists():
-        return None
+    from infrastructure.thresholds.engine import official_observation_sql
 
     rows = session.execute(
-        text("""
+        text(f"""
             SELECT observed_at,
                    COALESCE(inflow_cusecs, discharge_cusecs) AS inflow_cusecs,
                    outflow_cusecs, water_level_ft, discharge_cusecs
@@ -430,6 +420,7 @@ def get_flood_probability(
                        ) AS rn
                 FROM aquavision.water_observations
                 WHERE asset_id = :asset_id
+                AND {official_observation_sql()}
                 AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
             ) ranked
             WHERE rn = 1
@@ -440,21 +431,31 @@ def get_flood_probability(
     ).mappings().all()
     if not rows:
         return None
+    df = pd.DataFrame([dict(r) for r in reversed(rows)])
+    for col in df.columns.drop("observed_at"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
 
-    df = pd.DataFrame(list(reversed(rows)))
-    for col in df.columns:
-        if df[col].dtype == object:
-            try:
-                df[col] = df[col].apply(lambda x: float(x) if isinstance(x, (Decimal, int)) else x)
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-            except Exception:
-                pass
 
-    clf = FloodClassifier.load(asset_id, path, horizon)
-    pred = clf.predict(df)
-    if "error" in pred:
+def get_flood_probability(
+    session,
+    asset_id: int,
+    horizon: int = 7,
+) -> Optional[float]:
+    """Chance that flow reaches the station's highest 10% within the horizon.
+
+    Shared by the daily prediction pipeline (persisted on each horizon's
+    forecast row for shadow scoring) and the serving API; returns None when
+    the model or data is missing.
+    """
+    path = classifier_model_path(asset_id, horizon)
+    if not path.exists():
         return None
-    return float(pred["flood_probability"])
+    df = recent_official_days(session, asset_id)
+    if df is None:
+        return None
+    pred = FloodClassifier.load(asset_id, path, horizon).predict(df)
+    return None if "error" in pred else float(pred["flood_probability"])
 
 
 def train_all_classifiers(horizon: int = 7) -> list[dict]:

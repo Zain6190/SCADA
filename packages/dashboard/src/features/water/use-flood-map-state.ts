@@ -99,7 +99,8 @@ export interface ThreatenedPlace {
 export interface FloodTerritoryProperties {
   district: string
   province: string
-  flood_probability: number
+  flood_probability: number | null
+  flood_basis?: string
   flood_severity: string
   population_exposed: number
   bridges: number
@@ -158,7 +159,7 @@ export interface RegionAlert {
   district: string
   province: string
   severity: string
-  flood_probability: number
+  flood_probability: number | null
   population_exposed: number
   bridges: number
   hospitals: number
@@ -183,7 +184,7 @@ interface FloodMapOverview {
   alertMarkers: AlertMarker[]
   assets: AssetReading[]
   ffdMarkers: any[]
-  floodClassifications: Record<number, { probability: number; severity: string; recommendation: string }>
+  floodClassifications: Record<number, { probability: number | null; severity: string; recommendation: string; basis: string | null }>
   degraded: string[]
 }
 
@@ -304,9 +305,10 @@ async function fetchOverview(): Promise<FloodMapOverview> {
   const floodClassifications: FloodMapOverview['floodClassifications'] = {}
   for (const asset of assets) {
     const raw = (Array.isArray(rawAssets) ? rawAssets : []).find((a: any) => a.id === asset.id)
-    if (raw?.flood_probability != null) {
+    if (raw?.flood_severity != null) {
       floodClassifications[asset.id] = {
-        probability: raw.flood_probability,
+        probability: raw.flood_probability ?? null,
+        basis: raw.flood_basis ?? null,
         severity: raw.flood_severity || 'NONE',
         recommendation: raw.flood_recommendation || '',
       }
