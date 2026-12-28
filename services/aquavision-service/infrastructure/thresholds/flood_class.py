@@ -11,6 +11,26 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
+# A stored high-flow model result older than this no longer describes the station.
+MODEL_MAX_AGE_HOURS = 48
+
+
+def river_flow(*flows) -> Optional[float]:
+    """The flow judged against a station's limits: the largest one reported.
+
+    IRSA gives inflow and outflow at a barrage and leaves discharge empty, so a
+    check on discharge alone never warned there.
+    """
+    known = [float(f) for f in flows if f is not None]
+    return max(known) if known else None
+
+
+def can_judge(level, flow, *, warning_level_ft=None, critical_level_ft=None,
+              warning_discharge=None, danger_discharge=None) -> bool:
+    """True when the station has a reading and a limit in the same unit."""
+    return bool((level is not None and warning_level_ft and critical_level_ft)
+                or (flow is not None and warning_discharge and danger_discharge))
+
 
 def classify_flood(
     *,
@@ -67,7 +87,7 @@ def _classify_level(
         severity = "MODERATE"
     else:
         severity = "LOW"
-    return probability, severity, f"Level at {ratio * 100:.0f}% of critical threshold"
+    return probability, severity, f"Level {level:,.1f} ft (warning {warn:,.0f} ft, critical {crit:,.0f} ft)"
 
 
 def _classify_discharge(
@@ -90,4 +110,4 @@ def _classify_discharge(
         severity = "HIGH"
     else:
         severity = "MODERATE"
-    return probability, severity, f"Discharge at {ratio * 100:.0f}% of danger threshold"
+    return probability, severity, f"Flow {discharge:,.0f} cusecs (warning {warn:,.0f}, danger {danger:,.0f})"

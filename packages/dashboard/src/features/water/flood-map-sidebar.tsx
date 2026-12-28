@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronUp, X, Layers, Activity, Gauge, FlaskConical, Loader2, Clock } from 'lucide-react'
+import { floodReason } from '@/lib/river-geometry'
 import type { AssetReading, ArrivalSegment, FloodTerritoryFeature, LayerState, RegionAlert, ScenarioMessage } from './use-flood-map-state'
 
 const TRAVEL_TIMES = [
@@ -232,11 +233,11 @@ export function FloodMapSidebar({
         <Section title="At a glance" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>} defaultOpen={true}>
           <div className="space-y-1.5">
             <div className="flex justify-between">
-              <span className="text-[13px] text-ink-muted">Population at Risk</span>
+              <span className="text-[13px] text-ink-muted">People in river districts</span>
               <span className="text-[13px] font-semibold text-warn">{(totalPopulation / 1000000).toFixed(1)}M</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[13px] text-ink-muted">Alerted population</span>
+              <span className="text-[13px] text-ink-muted">People in warned districts</span>
               <span className="text-[13px] font-semibold text-critical">{formatPeople(alertedPopulation)}</span>
             </div>
             <div className="flex justify-between">
@@ -338,13 +339,14 @@ export function FloodMapSidebar({
                 )}
               </div>
               <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                <p className="text-[13px] uppercase tracking-wider text-ink-subtle">Prediction</p>
+                <p className="text-[13px] uppercase tracking-wider text-ink-subtle">Status</p>
                 <p className="text-[13px] font-semibold" style={{ color: SEVERITY_COLOR[selectedTerritory.properties.flood_severity] || '#e5e7eb' }}>
-                  {selectedTerritory.properties.flood_severity} · {Math.round((selectedTerritory.properties.flood_probability || 0) * 100)}%
+                  {selectedTerritory.properties.flood_severity}
+                  {selectedTerritory.properties.flood_basis !== 'limit' && ` · ${floodReason({ probability: selectedTerritory.properties.flood_probability })}`}
                 </p>
               </div>
               <div className="rounded-lg bg-surface border border-line px-3 py-2">
-                <p className="text-[13px] uppercase tracking-wider text-ink-subtle mb-1">Population exposed</p>
+                <p className="text-[13px] uppercase tracking-wider text-ink-subtle mb-1">People living here (2023 census)</p>
                 <p className="text-lg font-bold text-warn">{(selectedTerritory.properties.population_exposed || 0).toLocaleString()}</p>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -402,7 +404,7 @@ export function FloodMapSidebar({
           </div>
           <p className="text-[13px] text-ink-subtle mb-2">Zones are approximate planning boundaries, not official flood extents. Shown faintly so the river corridor and stations dominate.</p>
           {regionAlerts.length === 0 ? (
-            <p className="text-[13px] text-ink-subtle">No danger zones. A district is marked when its flood prediction reaches moderate severity.</p>
+            <p className="text-[13px] text-ink-subtle">No danger zones. A district is marked when its upstream station crosses its warning limit, or the model sees a high chance of high flow.</p>
           ) : (
             <div className="space-y-1.5">
               {regionAlerts.map((alert) => {
@@ -619,7 +621,7 @@ export function FloodMapSidebar({
           <p className="text-[13px] text-ink-subtle mt-2">Age of the latest official gauge observation per asset.</p>
         </Section>
 
-        <Section title="Flood Probability" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M2 12h20"/></svg>} defaultOpen={false}>
+        <Section title="High-flow chance" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M2 12h20"/></svg>} defaultOpen={false}>
           <div className="space-y-1.5">
             {FLOOD_PROB.map((f) => (
               <div key={f.label} className="flex items-center gap-2">
@@ -629,7 +631,7 @@ export function FloodMapSidebar({
               </div>
             ))}
           </div>
-          <p className="text-[13px] text-ink-subtle mt-2">XGBoost (Tarbela/Mangla) or threshold fallback</p>
+          <p className="text-[13px] text-ink-subtle mt-2">Chance that flow reaches the station’s highest 10% in the next 7 days. It is not the chance of a flood.</p>
         </Section>
 
         <Section title="Rivers" icon={<svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>} defaultOpen={false}>

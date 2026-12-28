@@ -115,6 +115,7 @@ class AssetFlood:
     probability: float
     severity: str
     recommendation: str
+    basis: str = "model"  # "model" = high-flow model, "limit" = station limit crossed
 
 
 @dataclass(frozen=True)
@@ -212,39 +213,15 @@ def _ring_contains(ring: list[list[float]], lng: float, lat: float) -> bool:
     return inside
 
 
-def _interior_points(ring: list[list[float]], count: int, lane: float = 0.35) -> list[tuple[float, float]]:
-    """Spread `count` points inside the ring, inset from the edge. Returns (lat, lng)."""
-    if count <= 0:
-        return []
-    body = ring[:-1] if ring and ring[0] == ring[-1] else ring
-    lngs = [point[0] for point in body]
-    lats = [point[1] for point in body]
-    west, east = min(lngs), max(lngs)
-    south, north = min(lats), max(lats)
-    pad_x = (east - west) * 0.22
-    pad_y = (north - south) * 0.22
-    span_x = max(east - west - 2 * pad_x, 0.01)
-    span_y = max(north - south - 2 * pad_y, 0.01)
-    points: list[tuple[float, float]] = []
-    for index in range(count):
-        t = (index + 1) / (count + 1)
-        lng = west + pad_x + span_x * t
-        lat = south + pad_y + span_y * lane
-        if not _ring_contains(ring, lng, lat):
-            lng = (west + east) / 2
-            lat = (south + north) / 2
-        points.append((lat, lng))
-    return points
-
-
 def _zone_contents(
     territory: DistrictTerritory,
     *,
-    bridges: int,
-    hospitals: int,
     located: list[LocatedPoint],
 ) -> list[dict]:
-    """Towns, bridges, hospitals, and assets that sit inside a threatened district."""
+    """Towns and stations inside a threatened district.
+
+    Bridges and hospitals are only known as counts, so they get no map marker.
+    """
     contents: list[dict] = []
     seen: set[tuple[str, str]] = set()
 
@@ -271,10 +248,6 @@ def _zone_contents(
             continue
         if place.district == territory.name or _ring_contains(territory.ring, place.lng, place.lat):
             add(place.kind, place.name, place.lat, place.lng)
-    for index, (lat, lng) in enumerate(_interior_points(territory.ring, bridges, lane=0.32), start=1):
-        add("bridge", f"Bridge {index}", lat, lng)
-    for index, (lat, lng) in enumerate(_interior_points(territory.ring, hospitals, lane=0.72), start=1):
-        add("hospital", f"Hospital {index}", lat, lng)
     return contents
 
 
@@ -301,6 +274,7 @@ def _asset_view(
             probability=float(found.probability or 0.0),
             severity=(found.severity or "NONE").upper(),
             recommendation=found.recommendation or "",
+            basis=found.basis,
         )
     return AssetFlood(
         asset_id=asset_id,
@@ -368,14 +342,15 @@ def build_flood_territory(
             best = AssetFlood(0, "Unknown", 0.0, "NONE", "")
         alert = _rank(best.severity) >= ALERT_MIN_RANK
         inside = (
-            _zone_contents(territory, bridges=bridges, hospitals=hospitals, located=places)
+            _zone_contents(territory, located=places)
             if alert
             else []
         )
         properties = {
             "district": territory.name,
             "province": territory.province,
-            "flood_probability": round(float(best.probability), 4),
+            "flood_probability": None if best.basis == "limit" else round(float(best.probability), 4),
+            "flood_basis": best.basis,
             "flood_severity": best.severity,
             "population_exposed": population,
             "bridges": bridges,
@@ -400,6 +375,7 @@ def build_flood_territory(
                     "province": territory.province,
                     "severity": best.severity,
                     "flood_probability": properties["flood_probability"],
+                    "flood_basis": best.basis,
                     "population_exposed": population,
                     "bridges": bridges,
                     "hospitals": hospitals,

@@ -275,7 +275,7 @@ export function AssetDetailClient() {
 
             {latestFlood && (
               <Card>
-                <CardHeader title="Flood Classification" icon={<span className="text-lg">{'\u{26A0}'}</span>} accent="bg-crit-soft text-crit" />
+                <CardHeader title="High-flow model" icon={<span className="text-lg">{'\u{26A0}'}</span>} accent="bg-crit-soft text-crit" />
                 <CardBody className="space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-ink-muted">Severity</span>
@@ -283,7 +283,7 @@ export function AssetDetailClient() {
                   </div>
                   {latestFlood.flood_probability != null && (
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-ink-muted">Probability</span>
+                      <span className="text-sm text-ink-muted">High-flow chance</span>
                       <span className="text-sm font-semibold text-ink">{(latestFlood.flood_probability * 100).toFixed(0)}%</span>
                     </div>
                   )}

@@ -269,9 +269,9 @@ export default function OperatorAlertsPage() {
                             {/* Flood Classification */}
                             {alert.flood_probability != null && (
                               <div className="mt-3 rounded-xl border border-crit/25 bg-crit-soft p-3">
-                                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-crit">Flood Classification</p>
+                                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-crit">High-flow model</p>
                                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-crit">
-                                  <span>Probability: <strong>{(alert.flood_probability * 100).toFixed(1)}%</strong></span>
+                                  <span>High-flow chance: <strong>{(alert.flood_probability * 100).toFixed(1)}%</strong></span>
                                   {alert.flood_severity && <span>Severity: <strong>{alert.flood_severity}</strong></span>}
                                   {alert.flood_recommendation && <span>Rec: <strong>{alert.flood_recommendation}</strong></span>}
                                 </div>

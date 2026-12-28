@@ -19,6 +19,7 @@ from infrastructure.flood.district_forecast import (
     match_region_by_text,
 )
 from infrastructure.thresholds.engine import official_observation_clause
+from infrastructure.thresholds.flood_class import MODEL_MAX_AGE_HOURS, river_flow
 from infrastructure.flood.territories import (
     AssetFlood,
     LocatedPoint,
@@ -32,7 +33,6 @@ logger = logging.getLogger("aquavision.api.flood_map")
 router = APIRouter()
 
 
-FLOOD_ALERT_MAX_AGE_HOURS = 48
 FLOOD_OBSERVATION_MAX_AGE_DAYS = 3
 
 
@@ -84,7 +84,7 @@ def load_flood_territory(session: Session) -> dict:
         for t in session.execute(select(WaterAssetThreshold)).scalars().all()
     }
 
-    alert_cutoff = datetime.now(timezone.utc) - timedelta(hours=FLOOD_ALERT_MAX_AGE_HOURS)
+    alert_cutoff = datetime.now(timezone.utc) - timedelta(hours=MODEL_MAX_AGE_HOURS)
     alerts = session.execute(
         select(WaterOperationalAlert)
         .where(
@@ -131,32 +131,33 @@ def load_flood_territory(session: Session) -> dict:
     obs_by_asset = {obs.asset_id: obs for obs in observations}
 
     for asset in assets:
-        if asset.id in classifications:
-            continue
         obs = obs_by_asset.get(asset.id)
         if obs is None:
             continue
         obs_age_hours = _age_hours(obs.observed_at)
         if obs_age_hours is None:
             continue
-        ages[asset.id] = obs_age_hours
+        ages.setdefault(asset.id, obs_age_hours)
         if obs_age_hours > FLOOD_OBSERVATION_MAX_AGE_DAYS * 24:
             continue
-        fallback = threshold_flood_classification(
-            discharge=_f(obs.discharge_cusecs),
+        # A crossed limit wins over the model, which may still say "no high flow".
+        crossed = threshold_flood_classification(
+            discharge=river_flow(obs.discharge_cusecs, obs.inflow_cusecs, obs.outflow_cusecs),
             inflow=_f(obs.inflow_cusecs),
             level=_f(obs.water_level_ft),
             **_threshold_kw(thresholds.get(asset.id)),
         )
-        if fallback is None:
+        if crossed is None:
             continue
-        probability, severity, recommendation = fallback
+        ages[asset.id] = obs_age_hours
+        probability, severity, recommendation = crossed
         classifications[asset.id] = AssetFlood(
             asset_id=asset.id,
             name=asset.canonical_name,
             probability=probability,
             severity=severity,
             recommendation=recommendation,
+            basis="limit",
         )
 
     impacts: dict[tuple[int, int], SegmentImpact] = {}
@@ -186,7 +187,7 @@ def load_flood_territory(session: Session) -> dict:
 
 def _scenario_alert(props: dict) -> dict:
     """Sidebar entry for a district that only a Soft OT scenario puts at risk."""
-    keys = ("district", "province", "flood_probability", "population_exposed", "bridges", "hospitals",
+    keys = ("district", "province", "flood_probability", "flood_basis", "population_exposed", "bridges", "hospitals",
             "recommendation", "source_asset_id", "source_asset_name", "inside")
     return {k: props.get(k) for k in keys} | {
         "severity": props["flood_severity"], "inside_count": len(props.get("inside") or [])}
@@ -227,7 +228,7 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
             continue
         aid = props.get("source_asset_id")
         classified = threshold_flood_classification(
-            discharge=_discharge,
+            discharge=river_flow(_discharge, *((row.get("ot") or {}).get(k) for k in ("inflow_cusecs", "outflow_cusecs"))),
             inflow=(row.get("ot") or {}).get("inflow_cusecs"),
             level=(row.get("ot") or {}).get("level_ft"),
             **_threshold_kw(thresholds.get(aid)),
@@ -238,8 +239,8 @@ def _apply_process_view(session: Session, payload: dict, thresholds: dict) -> di
                 + " Scenario discharge from the Soft OT twin."
             ).strip()
             continue
-        probability, severity, recommendation = classified
-        props["flood_probability"] = probability
+        _, severity, recommendation = classified
+        props["flood_probability"], props["flood_basis"] = None, "limit"
         props["flood_severity"] = severity
         props["recommendation"] = recommendation
         props["alert"] = severity in {"MODERATE", "HIGH", "EXTREME", "CRITICAL"}

@@ -33,6 +33,7 @@ import {
   stationLabelSide,
   stationLabelOffset,
   stationFlow,
+  floodReason,
   stationStatus,
   shortStationName,
   type StationStatusLevel,
@@ -77,8 +78,6 @@ function ringsForGeometry(geometry: { type?: string; coordinates?: any } | undef
 
 const INSIDE_STYLE: Record<string, { color: string; label: string }> = {
   town: { color: '#fbbf24', label: 'Town' },
-  bridge: { color: '#fb923c', label: 'Bridge' },
-  hospital: { color: '#f87171', label: 'Hospital' },
   asset: { color: '#38bdf8', label: 'Asset' },
 }
 
@@ -132,7 +131,7 @@ interface FloodArrivalMapProps {
   height?: number | string
   assets?: AssetReading[]
   ffdWarnings?: AlertMarker[]
-  floodClassifications?: Record<number, { probability: number; severity: string; recommendation: string }>
+  floodClassifications?: Record<number, { probability: number | null; severity: string; recommendation: string; basis: string | null }>
   ffdMarkers?: FfdMarker[]
   showRivers?: boolean
   showLabels?: boolean
@@ -282,22 +281,24 @@ function makeStationIcon({
   /** Overview zoom: smaller dot/label so the northern cluster fits. */
   compact: boolean
   isSelected: boolean
-  classification?: { probability: number; severity: string }
+  classification?: { probability: number | null; severity: string; recommendation: string; basis: string | null }
 }): L.DivIcon {
   const color = statusColor(level)
   const side = stationLabelSide(asset.id, asset.name)
   const offset = stationLabelOffset(asset.id, asset.name)
   const fresh = freshness(asset.ageHours)
   const flow = stationFlow(asset)
+  // Only the model's number fits here; a crossed limit shows in the colour and the popup.
+  const chance = classification?.basis === 'model' && classification.probability != null ? floodReason(classification) : null
   const flowLine =
     showFlow && flow
       ? `<span class="station-node-flow">${flow.label} ${flow.cusecs.toLocaleString()} cusecs${
-          classification
-            ? ` · <span class="station-node-prob" style="color:${probabilityColor(classification.severity)}">${(classification.probability * 100).toFixed(0)}%</span>`
+          chance
+            ? ` · <span class="station-node-prob" style="color:${probabilityColor(classification!.severity)}">${chance}</span>`
             : ''
         }</span>`
-      : showFlow && classification
-        ? `<span class="station-node-flow"><span class="station-node-prob" style="color:${probabilityColor(classification.severity)}">${(classification.probability * 100).toFixed(0)}% flood probability</span></span>`
+      : showFlow && chance
+        ? `<span class="station-node-flow"><span class="station-node-prob" style="color:${probabilityColor(classification!.severity)}">${chance}</span></span>`
         : ''
   const label = showLabel
     ? `<span class="station-node-label"><span class="station-node-name"><span class="station-node-fresh" style="background:${fresh.color}"></span>${escapeHtml(shortStationName(asset.name))}</span>${flowLine}</span>`
@@ -621,7 +622,7 @@ export function FloodArrivalMap({
                 <div className="p-1">
                   <p className="text-sm font-semibold text-ink m-0">{props.district} zone</p>
                   <p className="text-[13px] text-ink-muted m-0">
-                    {severity} · {Math.round((props.flood_probability || 0) * 100)}% · {formatPeople(props.population_exposed || 0)} people
+                    {severity} · {floodReason({ probability: props.flood_probability, basis: props.flood_basis, recommendation: props.recommendation })}
                   </p>
                   <p className="text-[13px] text-ink-muted m-0">{inside.length} places inside</p>
                   {props.ot_source === 'SOFT_OT_SCENARIO' && (
@@ -636,10 +637,10 @@ export function FloodArrivalMap({
                   <p className="text-[13px] font-bold m-0">{props.district}</p>
                   <p className="text-[13px] text-ink-subtle m-0">{props.province} · threatened area</p>
                   <p className="text-[13px] m-0">
-                    Prediction: <span className="font-semibold">{severity}</span>
-                    {' '}({Math.round((props.flood_probability || 0) * 100)}%)
+                    <span className="font-semibold">{severity}</span>
+                    {props.flood_basis !== 'limit' && ` · ${floodReason({ probability: props.flood_probability })}`}
                   </p>
-                  <p className="text-[13px] m-0">Population: <span className="font-semibold">{(props.population_exposed || 0).toLocaleString()}</span></p>
+                  <p className="text-[13px] m-0">People living here (2023 census): <span className="font-semibold">{(props.population_exposed || 0).toLocaleString()}</span></p>
                   <p className="text-[13px] m-0">Bridges: <span className="font-semibold">{props.bridges}</span> · Hospitals: <span className="font-semibold">{props.hospitals}</span></p>
                   {inside.length > 0 && (
                     <p className="text-[13px] m-0">Inside: {inside.map((place) => place.name).slice(0, 6).join(', ')}{inside.length > 6 ? '…' : ''}</p>
@@ -729,9 +730,9 @@ export function FloodArrivalMap({
                   </p>
                   {props.horizons.map((h) => (
                     <p key={h.horizon_days} className="text-[13px] m-0">
-                      {h.horizon_days}d · flood{' '}
+                      {h.horizon_days}d · high-flow chance{' '}
                       {h.flood_probability != null ? `${Math.round(h.flood_probability * 100)}%` : '—'}
-                      {' '}({h.flood_severity ?? '—'}) · highflow{' '}
+                      {' '}({h.flood_severity ?? '—'}) · very high flow{' '}
                       {h.highflow_probability != null ? `${Math.round(h.highflow_probability * 100)}%` : '—'}
                       {h.flood_asset_name ? ` · worst: ${h.flood_asset_name}` : ''}
                     </p>
@@ -919,7 +920,7 @@ export function FloodArrivalMap({
                   )}
                   {classification && (
                     <p className="text-[13px] m-0 font-semibold" style={{ color: probabilityColor(classification.severity) }}>
-                      Flood Probability: {(classification.probability * 100).toFixed(0)}% ({classification.severity})
+                      {floodReason(classification)}
                     </p>
                   )}
                   <button
