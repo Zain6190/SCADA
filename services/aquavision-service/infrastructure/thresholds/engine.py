@@ -529,6 +529,28 @@ def close_resolved_episodes(db: Session) -> int:
 
 # ─── Phase 2C: Auto-Clear ──────────────────────────────────────────────────
 
+def _clear_check(
+    db: Session, asset_id: int, alert_type: str, obs: WaterObservation, threshold: WaterAssetThreshold
+) -> Tuple[str, Optional[float], Optional[float]]:
+    """(label, current value, limit): an open alert clears once the value is below the limit."""
+    if alert_type == AlertType.DATA_STALE:
+        age = _hours_between(datetime.now(timezone.utc), obs.observed_at)
+        return "hours_since_reading", round(age, 1), threshold.stale_hours_warning
+
+    if alert_type in (AlertType.RAPID_RISE, AlertType.RISING_LEVEL):
+        limits = [x for x in (threshold.level_rise_watch_6h, threshold.level_rise_warning_6h,
+                              threshold.level_rise_critical_6h) if x]
+        rise = _level_rise(db, asset_id, obs)
+        return ("level_rise_ft_per_6h", round(rise[0], 3) if rise else None,
+                min(limits) if limits else None)
+
+    if alert_type in CLEAR_CONDITIONS:
+        obs_field, thresh_field, _ = CLEAR_CONDITIONS[alert_type]
+        return obs_field, getattr(obs, obs_field, None), getattr(threshold, thresh_field, None)
+
+    return "", None, None
+
+
 def _auto_clear_resolved_alerts(db: Session, asset_id: int, obs: WaterObservation, threshold: WaterAssetThreshold) -> List[str]:
     """Check open alerts and auto-resolve those whose condition has normalized.
     
@@ -538,27 +560,18 @@ def _auto_clear_resolved_alerts(db: Session, asset_id: int, obs: WaterObservatio
     open_alerts = db.execute(
         select(WaterOperationalAlert).where(
             WaterOperationalAlert.asset_id == asset_id,
-            WaterOperationalAlert.status.notin_([STATUS_RESOLVED, STATUS_FALSE_INVALID]),
+            WaterOperationalAlert.status.notin_(
+                [STATUS_RESOLVED, STATUS_FALSE_INVALID, "AUTO_RESOLVED"]
+            ),
         )
     ).scalars().all()
 
     for alert in open_alerts:
-        condition = CLEAR_CONDITIONS.get(alert.alert_type)
-        if not condition:
-            continue
-
-        obs_field, thresh_field, direction = condition
-        obs_val = getattr(obs, obs_field, None)
-        thresh_val = getattr(threshold, thresh_field, None)
-
+        label, obs_val, thresh_val = _clear_check(db, asset_id, alert.alert_type, obs, threshold)
         if obs_val is None or thresh_val is None:
             continue
 
-        should_clear = False
-        if direction == "below" and float(obs_val) < float(thresh_val):
-            should_clear = True
-
-        if should_clear:
+        if float(obs_val) < float(thresh_val):
             old_status = alert.status
             alert.status = STATUS_RESOLVED
             alert.resolved_at = datetime.utcnow()
@@ -569,7 +582,7 @@ def _auto_clear_resolved_alerts(db: Session, asset_id: int, obs: WaterObservatio
                 performed_by="SYSTEM",
                 old_status=old_status,
                 new_status=STATUS_RESOLVED,
-                notes=f"Condition normalized: {obs_field}={obs_val} is now below threshold {thresh_val}",
+                notes=f"Condition normalized: {label}={obs_val} is now below threshold {thresh_val}",
             )
             db.add(audit)
             cleared.append(alert.alert_type)
@@ -856,45 +869,50 @@ def _eval_absolute_discharge(
     return alerts
 
 
+def _hours_between(later: datetime, earlier: datetime) -> float:
+    """Hours between two times; a time without a zone is taken as UTC."""
+    later, earlier = (t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in (later, earlier))
+    return (later - earlier).total_seconds() / 3600
+
+
+def _level_rise(db: Session, asset_id: int, obs: WaterObservation) -> Optional[Tuple[float, float, float]]:
+    """(ft per 6 hours, total ft, hours) since the reading at least 6 hours earlier.
+
+    Official readings are a day apart, or several days after a weekend, while
+    the thresholds are per 6 hours. So the rise is spread over the real gap.
+    """
+    if obs.water_level_ft is None:
+        return None
+    prev = _get_observation_n_hours_ago(db, asset_id, obs.observed_at, 6)
+    if prev is None or prev.water_level_ft is None:
+        return None
+    hours = _hours_between(obs.observed_at, prev.observed_at)
+    rise_ft = float(obs.water_level_ft) - float(prev.water_level_ft)
+    return rise_ft * 6 / hours, rise_ft, hours
+
+
 def _eval_rate_of_change(
     db: Session, asset: WaterAsset, threshold: WaterAssetThreshold, obs: WaterObservation
 ) -> List[Tuple[str, str, str, float, float]]:
-    """Check rate-of-change thresholds (level rise in 6 hours)."""
-    alerts = []
-    if obs.water_level_ft is None:
-        return alerts
+    """Check rate-of-change thresholds (level rise per 6 hours)."""
+    rise = _level_rise(db, asset.id, obs)
+    if rise is None or rise[0] <= 0:
+        return []  # only trigger on rises, not falls
+    rate, rise_ft, hours = rise
 
-    prev = _get_observation_n_hours_ago(db, asset.id, obs.observed_at, 6)
-    if prev is None or prev.water_level_ft is None:
-        return alerts
-
-    rise_ft = float(obs.water_level_ft) - float(prev.water_level_ft)
-    if rise_ft <= 0:
-        return alerts  # only trigger on rises, not falls
-
-    if threshold.level_rise_critical_6h and rise_ft >= threshold.level_rise_critical_6h:
-        alerts.append((
-            AlertType.RAPID_RISE,
-            SEVERITY_CRITICAL,
-            f"{asset.canonical_name}: Level rose {rise_ft:.2f} ft in 6h (CRITICAL threshold: {threshold.level_rise_critical_6h:.2f} ft)",
-            rise_ft, threshold.level_rise_critical_6h,
-        ))
-    elif threshold.level_rise_warning_6h and rise_ft >= threshold.level_rise_warning_6h:
-        alerts.append((
-            AlertType.RAPID_RISE,
-            SEVERITY_WARNING,
-            f"{asset.canonical_name}: Level rose {rise_ft:.2f} ft in 6h (WARNING threshold: {threshold.level_rise_warning_6h:.2f} ft)",
-            rise_ft, threshold.level_rise_warning_6h,
-        ))
-    elif threshold.level_rise_watch_6h and rise_ft >= threshold.level_rise_watch_6h:
-        alerts.append((
-            AlertType.RISING_LEVEL,
-            SEVERITY_WATCH,
-            f"{asset.canonical_name}: Level rose {rise_ft:.2f} ft in 6h (WATCH threshold: {threshold.level_rise_watch_6h:.2f} ft)",
-            rise_ft, threshold.level_rise_watch_6h,
-        ))
-
-    return alerts
+    for alert_type, severity, limit in (
+        (AlertType.RAPID_RISE, SEVERITY_CRITICAL, threshold.level_rise_critical_6h),
+        (AlertType.RAPID_RISE, SEVERITY_WARNING, threshold.level_rise_warning_6h),
+        (AlertType.RISING_LEVEL, SEVERITY_WATCH, threshold.level_rise_watch_6h),
+    ):
+        if limit and rate >= limit:
+            return [(
+                alert_type, severity,
+                f"{asset.canonical_name}: Level rose {rise_ft:.2f} ft in {hours:.0f}h, "
+                f"{rate:.2f} ft per 6h ({severity} threshold: {limit:.2f} ft per 6h)",
+                rate, limit,
+            )]
+    return []
 
 
 def _eval_relationship(
