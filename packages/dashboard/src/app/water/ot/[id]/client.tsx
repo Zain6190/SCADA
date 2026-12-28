@@ -30,7 +30,8 @@ async function countDistricts(assetId: number) {
     if (!res.ok) return null
     const { features } = await res.json()
     if (!Array.isArray(features)) return null
-    return features.filter((f: any) => f.properties?.ot_source === 'SOFT_OT_SCENARIO' && f.properties?.source_asset_id === assetId).length
+    const linked = features.filter((f: any) => f.properties?.source_asset_id === assetId)
+    return { linked: linked.length, using: linked.filter((f: any) => f.properties?.ot_source === 'SOFT_OT_SCENARIO').length }
   } catch {
     return null
   }
@@ -42,7 +43,7 @@ export function OtDeviceClient() {
   const canCommand = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
   const [device, setDevice] = useState<any>(null)
   const [deviceError, setDeviceError] = useState<string | null>(null)
-  const [districts, setDistricts] = useState<number | null>(null)
+  const [districts, setDistricts] = useState<{ linked: number; using: number } | null>(null)
   const [gate, setGate] = useState<number | null>(null)
 
   const loadDevice = useCallback(() => {
@@ -158,11 +159,13 @@ export function OtDeviceClient() {
               <CardHeader title="Effect downstream" />
               <CardBody className="flex flex-wrap items-center justify-between gap-4">
                 <p className="max-w-[56ch] text-sm text-ink-muted">
-                  {!changed
+                  {districts?.linked === 0
+                    ? 'No district on the Flood Map is linked to this station, so a what-if here does not change the map.'
+                    : !changed
                     ? 'No what-if is running here, so the Flood Map shows official readings for the districts below.'
                     : districts == null
                       ? 'Open the Flood Map to see which districts this what-if reaches.'
-                      : `${districts} district${districts === 1 ? '' : 's'} on the Flood Map now use${districts === 1 ? 's' : ''} this what-if.`}
+                      : `${districts.using} district${districts.using === 1 ? '' : 's'} on the Flood Map now use${districts.using === 1 ? 's' : ''} this what-if.`}
                 </p>
                 <Link
                   href={`/water/flood-map?asset=${s.asset_id}`}
@@ -242,7 +245,7 @@ export function OtDeviceClient() {
                 </p>
                 {calc.available_cusecs != null && (
                   <p>
-                    passable today = {fmtNumber(calc.inflow_cusecs, 0)} inflow − {fmtNumber(calc.canal_offtake_cusecs, 0)} canal = {fmtNumber(calc.available_cusecs, 0)} cusecs
+                    passable today = {fmtNumber(calc.inflow_cusecs, 0)} inflow − {fmtNumber(calc.canal_offtake_cusecs, 0)} canal{calc.stored_cusecs > 0 && ` + ${fmtNumber(calc.stored_cusecs, 0)} stored`} = {fmtNumber(calc.available_cusecs, 0)} cusecs
                   </p>
                 )}
                 <p className="text-ink">
