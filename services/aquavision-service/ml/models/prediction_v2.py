@@ -31,6 +31,9 @@ logger = logging.getLogger("aquavision.prediction_v2")
 # Unit conversion: 1 m3/s = 35.3147 cusecs
 CUSECS_TO_M3S = 1.0 / 35.3147
 
+# A water stress score at or below this raises a CRITICAL alert.
+STRESS_ALERT_MAX = 40
+
 # Water Stress categories (0-100 scale)
 WATER_STRESS_CATEGORIES = {
     (80, 101): "Abundant",
@@ -1157,7 +1160,7 @@ class AquaVisionPredictionModel:
 
         # Water stress alert. "No Data" uses value 0 as an unscored sentinel,
         # not a severe WAI, so it must not raise an alert.
-        if forecast.water_stress.category != "No Data" and forecast.water_stress.value <= 40:
+        if forecast.water_stress.category != "No Data" and forecast.water_stress.value <= STRESS_ALERT_MAX:
             alerts.append({
                 "level": "CRITICAL",
                 "type": "WATER_STRESS",
@@ -1222,8 +1225,65 @@ class AquaVisionPredictionModel:
                 "timestamp": datetime.utcnow().isoformat(),
             })
 
+        self._sync_stress_alert(asset_id, forecast.water_stress, alerts)
         self._persist_alerts(asset_id, lead_time, alerts)
         return alerts
+
+    def _sync_stress_alert(self, asset_id: int, stress: WaterStressPrediction, alerts: List[Dict]) -> None:
+        """Keep an open water stress alert in line with the current score.
+
+        Close it once the score is above the alert limit, otherwise show the
+        new score. Without this, September's scores were still open in December.
+        """
+        if self.session is None or stress.category == "No Data":
+            return
+        try:
+            from sqlalchemy import select
+            from infrastructure.alerts.workflow import OPEN_STATUSES, log_event
+            from infrastructure.db.models import WaterOperationalAlert
+
+            open_alerts = self.session.execute(
+                select(WaterOperationalAlert).where(
+                    WaterOperationalAlert.asset_id == asset_id,
+                    WaterOperationalAlert.alert_type == "ML_WATER_STRESS",
+                    WaterOperationalAlert.status.in_(OPEN_STATUSES),
+                )
+            ).scalars().all()
+            message = next((a["message"] for a in alerts if a["type"] == "WATER_STRESS"), None)
+
+            changed = False
+            for alert in open_alerts:
+                old_status, old_score = alert.status, alert.triggered_value
+                now = datetime.now(timezone.utc)
+                if stress.value > STRESS_ALERT_MAX:
+                    alert.status = "RESOLVED"
+                    alert.resolved_at = now
+                    action = "AUTO_CLEARED"
+                    notes = f"Water stress score is {stress.value}/100, above the alert limit of {STRESS_ALERT_MAX}"
+                elif old_score is None or float(old_score) != float(stress.value):
+                    alert.triggered_value = float(stress.value)
+                    alert.message = message or alert.message
+                    action = "SCORE_UPDATED"
+                    notes = f"Water stress score changed from {old_score} to {stress.value}"
+                else:
+                    continue
+                alert.updated_at = now
+                log_event(
+                    self.session,
+                    alert_id=alert.id, action=action,
+                    performed_by="SYSTEM", actor_role="SYSTEM",
+                    old_status=old_status, new_status=alert.status,
+                    notes=notes,
+                )
+                changed = True
+            if changed:
+                self.session.commit()
+        except Exception as e:
+            logger.warning(f"Failed to update water stress alert for asset {asset_id}: {e}")
+            try:
+                self.session.rollback()
+            except Exception:
+                pass
 
     def _persist_alerts(
         self,
