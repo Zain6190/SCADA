@@ -89,3 +89,32 @@ def test_comms_shown_is_the_simulator_state():
     device = SimpleNamespace(id=1, device_code="RTU-TARBELA", kind="RTU", asset_id=1, scan_ms=1, publish_s=1,
                              is_active=True, comms_ok=True, last_scan_at=None, notes=None)
     assert _device_payload(device, None, {"comms_ok": False})["comms_ok"] is False
+
+
+def test_a_second_request_waits_for_the_first_load(monkeypatch):
+    """After a restart the page showed "Day 1 of 0" while the days were loading."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    started = threading.Event()
+
+    def slow_load(runtime, db=None):
+        started.set()
+        time.sleep(0.2)
+        runtime.load_series(series(DAYS))
+        return True
+
+    def slow_restore(runtime, db=None):
+        time.sleep(0.2)
+        runtime.goto(DAYS[1])
+
+    monkeypatch.setattr(persist, "_RUNTIME", None)
+    monkeypatch.setattr(persist, "load_process_series", slow_load)
+    monkeypatch.setattr(persist, "restore_runtime_state", slow_restore)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(lambda: persist.get_runtime().coverage())
+        started.wait(2)
+        second = pool.submit(lambda: persist.get_runtime().coverage())
+        for got in (first.result(5), second.result(5)):
+            assert got["days"] == 3 and got["position"] == 2

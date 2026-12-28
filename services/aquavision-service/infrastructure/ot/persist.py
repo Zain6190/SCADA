@@ -56,6 +56,7 @@ _LAST_TAG_VALUES: Dict[str, Dict[str, float]] = {}
 _LAST_DIVERGENCE: Dict[int, tuple] = {}
 # Serialises ticks: the button and the optional auto-tick share one runtime.
 _TICK_LOCK = threading.Lock()
+_LOAD_LOCK = threading.RLock()
 # Fixed per process: SOFT_OT source id and the catalog's device/tag ids.
 _SOURCE_ID: Optional[int] = None
 _CATALOG_IDS: Optional[Dict[str, Tuple[int, Dict[str, int]]]] = None
@@ -72,16 +73,22 @@ def get_runtime(db: Optional[Session] = None, auto_anchor: bool = True) -> OtRun
     global _RUNTIME, _ANCHORING
     if _RUNTIME is None:
         _RUNTIME = OtRuntime(sim_minutes=15.0)
-    if auto_anchor and not _RUNTIME.series_loaded and not _ANCHORING:
-        _ANCHORING = True
-        try:
-            loaded = load_process_series(_RUNTIME, db=db)
-            if loaded:
-                restore_runtime_state(_RUNTIME, db=db)
-            elif not _RUNTIME.anchored:
-                apply_official_anchor_now(db=db, force=False)
-        finally:
-            _ANCHORING = False
+    if not auto_anchor or (_RUNTIME.series_loaded and not _ANCHORING):
+        return _RUNTIME
+    # The page sends several requests at once after a restart. The others wait
+    # here; they used to get the half-loaded simulator and show "Day 1 of 0".
+    # Reentrant: loading calls get_runtime again on the same thread.
+    with _LOAD_LOCK:
+        if not _RUNTIME.series_loaded and not _ANCHORING:
+            _ANCHORING = True
+            try:
+                loaded = load_process_series(_RUNTIME, db=db)
+                if loaded:
+                    restore_runtime_state(_RUNTIME, db=db)
+                elif not _RUNTIME.anchored:
+                    apply_official_anchor_now(db=db, force=False)
+            finally:
+                _ANCHORING = False
     return _RUNTIME
 
 
