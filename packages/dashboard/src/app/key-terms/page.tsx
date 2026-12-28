@@ -161,6 +161,12 @@ const SECTIONS: Section[] = [
           'A reading expressed as a difference from that place\'s own historical average, rather than as an absolute. "Rainfall anomaly −30%" means this location got about a third less rain than it normally would.',
         seenOn: 'Overview, Indicators',
       },
+      {
+        term: 'Unusual reading',
+        definition:
+          'An official station reading clearly outside the lowest and highest of the 30 days before it: more than 20% for a flow, more than 2 ft for a level. It is a reason to look, not a warning of danger.',
+        seenOn: 'Unusual readings',
+      },
     ],
   },
   {

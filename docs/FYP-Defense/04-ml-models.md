@@ -7,7 +7,7 @@
 | Flood predictor (discharge, 3/7/14/30-day) | XGBoost regressor, `n_estimators=500, max_depth=4` | `ml/models/flood_predictor.py:84` (`FloodPredictor`), model built at `:155-157` | `xgb-flood-v1.2` (`:102`) | `GET /water/ml/predictions/{asset_id}` |
 | High-flow predictor | XGBoost regressor | `ml/models/flood_predictor.py:643` (`HighFlowPredictor`) | `xgb-highflow-v1.0` (`:662`) | `GET /water/v2/predict/{asset_id}` |
 | Flood classifier (7-day binary) | GradientBoostingClassifier + SMOTE | `ml/models/flood_classifier.py:41`, `:166` (`:149` SMOTE, fallback `:161-163`) | per-asset, trained weekly | `GET /water/v2/predict/{asset_id}` |
-| Anomaly detector (per asset) | IsolationForest | `ml/models/anomaly_detector.py:51`, fit at `:206-212` | `iforest-v1.0`, **EXPERIMENTAL** (`:24-25`) | `GET /water/ml/anomalies/summary`, `.../{asset_id}/history` |
+| Unusual readings (per station) | plain rule, no model | `domain/unusual_readings.py` | live | `GET /water/unusual-readings` |
 | Prediction v1 (composite) | feature blend | `ml/prediction_api.py` | `model_version "1.0"` | `GET /water/ml/predictions/{id}` |
 | Prediction v2 (revised) | discharge / stress / flood-risk / rainfall / lead-time heads | `ml/prediction_api_v2.py:150` (`get_prediction`), model class `ml/models/prediction_v2.py:321`, `model_version "2.0"` (`:427`) | `2.0` | `GET /water/v2/predict/{id}` |
 | Real-time WAI (per request) | percentile-rank formula | `ml/models/wai_computer.py:46` (`compute_realtime_wai`) | — | predictions, overview |
@@ -35,22 +35,20 @@
   `job_register_models` (`main.py:394`). Rejected models (e.g. Panjnad 30-day,
   R² ≈ −0.003) remain on disk for audit but are not promoted.
 
-## 3. Anomaly detection (IsolationForest)
+## 3. Unusual readings (a rule, not a model)
 
-* Per-asset IsolationForest trained on the latest 370 days of observations; artifacts at
-  `models/anomaly_if/anomaly_{asset_id}.joblib` (11 models).
-* Scoring is **on-the-fly** — scores are never persisted. Endpoints:
-  * `GET /water/ml/anomalies/summary?days=30` — one scored series per asset,
-    aggregated counts;
-  * `GET /water/ml/anomalies/{asset_id}/history?days=...` — point-level scores.
-* Engineering notes (defence-relevant): artifact cache keyed by file mtime/size
-  (`anomaly_detector.py:27`, `_ARTIFACT_CACHE`), series cache keyed by a
-  count/max-timestamp fingerprint (`:29`, `_SERIES_CACHE`), batch scoring in
-  `score_many` (`:513`). This reduced the summary endpoint from ~58 s to ~1.6 s warm.
-* Severity bands on the isolation score (anomaly ⟺ score < 0):
-  HIGH < −0.30, MODERATE < −0.15, otherwise LOW.
-* Explicitly marked **EXPERIMENTAL / advisory only** (`anomaly_detector.py:24, :36`) —
-  scores support analysts, they do not raise alerts by themselves.
+* Each official IRSA/FFD reading is compared with the lowest and highest of the 30 days
+  before it. It is unusual when it is more than 20% outside that range (at least 2,000
+  cusecs), or 2 ft for a level. With fewer than 10 earlier readings there is no verdict.
+* Endpoint: `GET /water/unusual-readings?days=30`. One reading per station and day; simulator,
+  synthetic and reanalysis rows never enter. It does not raise alerts.
+* On official days since 1 July 2026 it flags 104 of 2,642 readings (4%). It caught the
+  August flood moving down the river, and Chenab @ Marala on 28 December 2026 (134,787
+  cusecs, confirmed in the IRSA PDF).
+* **Why not a model:** an Isolation Forest per station did this until 28 December 2026. About
+  81% of the readings it scored were simulated or synthetic, a missing level counted as 0 ft,
+  and it flagged 45 of Chashma's 45 readings in a month. 138 official days are too few to
+  train one.
 
 ## 4. Regional WAI pipeline (ml-pipeline)
 

@@ -10,7 +10,7 @@
 | MAPE | `mean(|y − ŷ| / |y|) × 100` | percentage error |
 | Skill vs persistence | `skill = 1 − MAE_model / MAE_persistence` | > 0 = model beats "tomorrow = today"; < 0 = trails the baseline |
 | WAI (regional index) | per-region min-max normalise each feature, then weighted mean (`ml-pipeline/gee/build_labels.py:52-53`) | 0–100 composite drought/water stress |
-| Anomaly score | IsolationForest decision score; anomaly ⟺ score < 0 | negative = more isolated = more unusual |
+| Unusual reading | outside the previous 30 days' lowest to highest by more than 20% (min. 2,000 cusecs; 2 ft for level) | HIGH or LOW; needs 10 earlier readings |
 | Alert SLA | age since `created_at` vs response window (scan every 5 min, `scheduler/main.py:519`) | drives escalation |
 
 ## 2. WAI construction (regional model)
@@ -102,7 +102,7 @@ Regional anomaly detector (`anomaly_metrics.json`): 508 weekly rows, 26 flagged
 | "How accurate are the flood forecasts?" | R²/MAE per horizon + skill vs persistence; note degradation with horizon |
 | "Is the WAI model useful?" | blend R² 0.5248 and skill +0.041; be explicit that the pure regressor trails |
 | "Do the alerts mean anything?" | deterministic threshold rules (section 2), not classifier output |
-| "Is the anomaly page safe?" | EXPERIMENTAL flag, advisory-only (`anomaly_detector.py:36`) |
+| "Is the unusual readings page safe?" | official readings only, a rule anyone can check, raises no alerts (`domain/unusual_readings.py`) |
 | "Show me the numbers" | `.\scripts\Show-Metrics.ps1` (single command, offline) |
 
 ## 5. Reproduce

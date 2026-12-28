@@ -83,7 +83,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: 'Sensors', href: '/water/sensors', icon: Radio, section: 'aqua', group: 'more' },
       { label: 'Station detail', href: '/water/analyst', icon: LineChart, section: 'aqua', group: 'more' },
       { label: 'Surface Water & Drought', href: '/water/surface-water', icon: Waves, section: 'aqua', group: 'more' },
-      { label: 'Anomalies', href: '/water/anomalies', icon: ShieldAlert, section: 'aqua', group: 'more' },
+      { label: 'Unusual readings', href: '/water/anomalies', icon: ShieldAlert, section: 'aqua', group: 'more' },
     ],
   },
   {
