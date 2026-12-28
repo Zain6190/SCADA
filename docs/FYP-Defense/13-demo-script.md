@@ -44,7 +44,8 @@ Soft OT page par **Latest day**, phir **Taunsa Barrage** kholein.
    raises its own alert. The official IRSA alert is untouched."
 6. **Back to official**: dono alerts khud band.
 
-**Gate kholne ka demo na karein.** Barrage paani jama nahi karta: jitna darya se aaye aur nehron se
+**Gate kholna dikhana ho to sirf Chashma par**, us ke paas jama paani hai aur outflow barhta hai. Baqi
+barrages par na karein. Woh paani jama nahi karte: jitna darya se aaye aur nehron se
 bache, us se zyada nikal nahi sakta. Examiner pooche to yehi jawab hai, aur yeh system ki khoobi hai.
 
 ### 4. Soft OT: sailab aur map (2 minute)

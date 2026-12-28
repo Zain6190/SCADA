@@ -133,9 +133,26 @@ def fill_gauge_from_ffd(
     return day
 
 
-def barrage_release(inflow_cusecs: Optional[float], offtake_cusecs: Optional[float], rated_cusecs: float) -> float:
-    """River release is upstream arrival minus canal offtake, capped by the gate rating."""
-    available = max(0.0, float(inflow_cusecs or 0.0) - float(offtake_cusecs or 0.0))
+# Water one foot of level holds, as cusecs over one day. Only Chashma has a
+# reservoir; the other barrages pass on what arrives. Fitted on IRSA days 2026:
+# (inflow - outflow - canals) / level change, median of the 36 days on which
+# the level moved 0.3 ft or more.
+STORAGE_CUSEC_DAYS_PER_FT = {3: 13_800.0}
+
+
+def stored_cusecs(asset_id: int, level_ft: float, dead_level_ft: float) -> float:
+    """Stored water a station could release over one day, 0 where nothing is stored."""
+    return STORAGE_CUSEC_DAYS_PER_FT.get(asset_id, 0.0) * max(0.0, float(level_ft) - float(dead_level_ft))
+
+
+def barrage_release(
+    inflow_cusecs: Optional[float],
+    offtake_cusecs: Optional[float],
+    rated_cusecs: float,
+    stored: float = 0.0,
+) -> float:
+    """What the gate can pass, but no more than arrivals minus canals plus stored water."""
+    available = max(0.0, float(inflow_cusecs or 0.0) - float(offtake_cusecs or 0.0) + stored)
     return max(0.0, min(float(rated_cusecs), available))
 
 

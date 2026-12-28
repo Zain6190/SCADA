@@ -16,6 +16,7 @@ from ot_runtime.series import (
     GATE_MATCH_PCT,
     OfficialDay,
     barrage_release,
+    stored_cusecs,
     canal_shortfall_note,
     complete_day,
 )
@@ -509,6 +510,44 @@ class OtRuntime:
                 plc.gate_cmd_pct = float(day.gate_pct_derived)
                 plc.gate_pos_pct = float(day.gate_pct_derived)
                 tank.gate_pct = plc.gate_pos_pct
+        self._sync_scenario_assets()
+
+    def _sync_scenario_assets(self) -> None:
+        """Show each what-if station on the day the replay stands on, gate unmoved.
+
+        Without this the page set yesterday's what-if flow against today's report.
+        """
+        for spec in DEVICE_CATALOG:
+            day, tank = self._day_values(spec.asset_id), self.plant.tanks.get(spec.asset_id)
+            if self.modes.get(spec.asset_id) != "SCENARIO" or day is None or tank is None:
+                continue
+            if day.level_ft is not None:
+                tank.level_ft = float(day.level_ft)
+            plc = self.plcs.get(spec.asset_id)
+            if plc is None:
+                self._apply_surge_to_rtu(spec.asset_id)
+                continue
+            flow = self._gate_flow(spec, day, plc)
+            tank.inflow_cusecs = flow["inflow"]
+            tank.outflow_cusecs = tank.discharge_cusecs = flow["outflow"]
+
+    def _gate_flow(self, spec, day: OfficialDay, plc: SoftPLC) -> Dict[str, Any]:
+        """What passes a gate at its present opening on this official day."""
+        level = float(day.level_ft if day.level_ft is not None else spec.normal_level_ft)
+        inflow = float(day.inflow_cusecs or 0.0) + self.surges.get(spec.asset_id, 0.0)
+        offtake = float(day.canal_offtake_cusecs or 0.0)
+        rated = outflow_from_gate(
+            plc.gate_pos_pct, level, spec.dead_level_ft, spec.normal_level_ft, spec.max_outflow_cusecs
+        )
+        stored = stored_cusecs(spec.asset_id, level, spec.dead_level_ft)
+        available, outflow = None, rated
+        if spec.asset_id in BARRAGE_ASSET_IDS:
+            available = max(0.0, inflow - offtake + stored)
+            outflow = barrage_release(inflow, offtake, rated, stored)
+        return {
+            "level": level, "inflow": inflow, "offtake": offtake, "rated": rated,
+            "stored": stored, "available": available, "outflow": outflow,
+        }
 
     def _tick_series(self, now: datetime) -> TickResult:
         published: List[PublishReading] = []
@@ -653,17 +692,7 @@ class OtRuntime:
             dt_hours,
             jammed=plc.jammed or decision.freeze,
         )
-        rated = outflow_from_gate(
-            plc.gate_pos_pct,
-            level,
-            spec.dead_level_ft,
-            spec.normal_level_ft,
-            spec.max_outflow_cusecs,
-        )
-        if spec.asset_id in BARRAGE_ASSET_IDS:
-            outflow = barrage_release(inflow, day.canal_offtake_cusecs, rated)
-        else:
-            outflow = rated
+        outflow = self._gate_flow(spec, day, plc)["outflow"]
         tank = self.plant.tanks[spec.asset_id]
         tank.inflow_cusecs = inflow
         tank.outflow_cusecs = outflow
@@ -831,16 +860,12 @@ class OtRuntime:
         return reasons
 
     def _calc_for(self, spec, day: OfficialDay, plc: SoftPLC) -> Dict[str, Any]:
-        level = float(day.level_ft) if day.level_ft is not None else float(spec.normal_level_ft)
-        inflow = float(day.inflow_cusecs or 0.0) + self.surges.get(spec.asset_id, 0.0)
-        offtake = float(day.canal_offtake_cusecs or 0.0)
+        flow = self._gate_flow(spec, day, plc)
+        level, inflow, offtake = flow["level"], flow["inflow"], flow["offtake"]
+        rated, available, model_out = flow["rated"], flow["available"], flow["outflow"]
         dead = float(spec.dead_level_ft)
         normal = float(spec.normal_level_ft)
         head = min(1.5, max(0.0, level - dead) / max(1.0, normal - dead))
-        rated = outflow_from_gate(plc.gate_pos_pct, level, dead, normal, float(spec.max_outflow_cusecs))
-        barrage = spec.asset_id in BARRAGE_ASSET_IDS
-        available = max(0.0, inflow - offtake) if barrage else None
-        model_out = min(rated, available) if available is not None else rated
         official_out = day.outflow_cusecs
         return {
             "level_ft": round(level, 2),
@@ -853,6 +878,7 @@ class OtRuntime:
             "rated_cusecs": round(rated, 1),
             "inflow_cusecs": inflow,
             "canal_offtake_cusecs": offtake,
+            "stored_cusecs": round(flow["stored"], 1),
             "available_cusecs": None if available is None else round(available, 1),
             "barrage_capped": bool(available is not None and rated > available),
             "model_outflow_cusecs": round(model_out, 1),
