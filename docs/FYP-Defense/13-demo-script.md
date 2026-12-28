@@ -13,8 +13,8 @@ examiner ko bolni hai. Numbers us din ke hain; demo ke din screen wala number bo
    ```
 3. `http://localhost:3000` par login karein, phir **Predictions** ek dafa khol lein. API start hone ke
    baad pehli dafa taqreeban 30 second lagte hain, phir foran khulta hai.
-4. **Soft OT** page dekhein: har station **TRACK** ho. Koi SCENARIO mein ho to us device par
-   "Clear scenario & re-anchor to official" dabayein.
+4. **Soft OT** page: **Latest day** dabayein. "Showing" column mein har station **Official** ho; nahi to
+   **Reset all to official** dabayein.
 5. Browser tabs pehle se khol lein: Overview, Predictions, Flood Map, Soft OT.
 
 ## Demo
@@ -32,28 +32,28 @@ examiner ko bolni hai. Numbers us din ke hain; demo ke din screen wala number bo
   arrives. The database refuses to edit or delete it."
 
 ### 3. Soft OT: gate band karna (3 minute)
-Station **PLC-TAUNSA**.
-1. Setpoint **5%** likhein, "Apply setpoint". Phir Soft OT page par **Run tick** do dafa (har tick 5 se
-   12 second).
-2. Dekhne ki cheez: gate dheere hilta hai (har tick zyada se zyada 7.5%), outflow girta hai.
-   Rehearsal mein 36,563 → 17,812 → 12,500 cusecs.
+Soft OT page par **Latest day**, phir **Taunsa Barrage** kholein.
+1. Gate slider **5%** par, "Set gate to 5%", phir **Next 15 minutes** (screen foran badalti hai, save
+   hone mein chand second lagte hain).
+2. Dekhne ki cheez: "Water released" official se kam ho jata hai, farq saath likha hota hai. 28 December
+   ke din par 25,788 → 12,500 cusecs. Gate ek dafa mein zyada se zyada 7.5% hilta hai.
 3. **Alerts** page: `OT_SCENARIO` alert khud ban gaya.
 4. "The PLC does not jump to the setpoint; it moves at a real gate's speed, and every command is in
-   the audit table."
-5. **Actuator jam** dabayein, ek tick: `OT_INTERLOCK` alert. "The interlock freezes the gate and
+   the audit table." (Page ke neeche "Technical details" mein command log hai.)
+5. **Jam the gate**, phir **Next 15 minutes**: `OT_INTERLOCK` alert. "The interlock freezes the gate and
    raises its own alert. The official IRSA alert is untouched."
-6. **Clear scenario & re-anchor to official**, ek tick: dono alerts khud band.
+6. **Back to official**: dono alerts khud band.
 
 **Gate kholne ka demo na karein.** Barrage paani jama nahi karta: jitna darya se aaye aur nehron se
 bache, us se zyada nikal nahi sakta. Examiner pooche to yehi jawab hai, aur yeh system ki khoobi hai.
 
 ### 4. Soft OT: sailab aur map (2 minute)
-Station **RTU-NOWSHERA** (Kabul).
-1. **Inflow surge** do dafa. Har click +80,000 cusecs, yani taqreeban 172,000. Khatre ki had 150,000 hai.
+Station **RTU-NOWSHERA** (Kabul), Soft OT ki list se.
+1. **Add flood water** do dafa. Har click +80,000 cusecs, yani taqreeban 172,000. Khatre ki had 150,000 hai.
 2. **Flood Map**: side list mein **Peshawar** aata hai. Us par click karein, map wahan zoom ho jata hai.
    "Soft OT scenario" ka label bhi aata hai.
 3. "This is a what-if. The label says scenario, and none of it enters the forecasts or the WAI."
-4. Station par wapas ja kar **Clear scenario**, ek tick.
+4. Station par wapas ja kar **Back to official**.
 
 ### 5. Band karna (1 minute)
 - "What we know is weak, we show: 14-day forecasts have few checked days, the barrages have only
@@ -74,6 +74,6 @@ Station **RTU-NOWSHERA** (Kabul).
 ## Agar kuch kharab ho
 
 - **Page khaali ya ghoom raha hai:** net dekhein. Database cloud mein hai, net ke baghair kuch nahi khulega.
-- **Tick par error:** 10 second ruk kar dobara dabayein.
+- **Soft OT ke button par error:** 10 second ruk kar dobara dabayein.
 - **App nahi khul rahi:** upar wali `docker compose up` command dobara.
 - **Phone ka hotspot** tayyar rakhein, aur is demo ke screenshots bhi.
