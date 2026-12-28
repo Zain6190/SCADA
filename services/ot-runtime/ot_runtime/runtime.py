@@ -185,11 +185,19 @@ class OtRuntime:
     def series_loaded(self) -> bool:
         return bool(self._dates)
 
+    @property
+    def dates(self) -> List[date]:
+        return list(self._dates)
+
     def rewind(self) -> bool:
         """Return the replay cursor to the first official day."""
+        return bool(self._dates) and self.goto(self._dates[0])
+
+    def goto(self, target: date) -> bool:
+        """Move the replay cursor to `target`, or the last official day before it."""
         if not self._dates:
             return False
-        self.cursor = self._dates[0]
+        self.cursor = max((d for d in self._dates if d <= target), default=self._dates[0])
         self._prev_level.clear()
         self.divergences.clear()
         self._seed_routes()
@@ -202,6 +210,7 @@ class OtRuntime:
             "first": self._dates[0].isoformat() if self._dates else None,
             "last": self._dates[-1].isoformat() if self._dates else None,
             "cursor": self.cursor.isoformat() if self.cursor else None,
+            "position": self._dates.index(self.cursor) + 1 if self.cursor in self._series else None,
             "holding_latest": bool(self._dates) and self.cursor == self._dates[-1],
             "scenario_assets": [aid for aid, mode in self.modes.items() if mode == "SCENARIO"],
         }
@@ -310,6 +319,20 @@ class OtRuntime:
         if plc is None or derived is None or abs(plc.gate_cmd_pct - derived) <= GATE_MATCH_PCT:
             self.modes[asset_id] = "TRACK"
             self.divergences.pop(asset_id, None)
+
+    def reset_to_official(self, asset_id: int) -> None:
+        """Drop faults, surge and setpoint, and follow the official day again.
+
+        clear_faults keeps a barrage in scenario while its gate differs from
+        the official one; this also puts the gate back.
+        """
+        if asset_id not in self.plcs and asset_id not in self.rtus:
+            raise ValueError(f"No Soft OT device on asset {asset_id}")
+        self.clear_faults(asset_id)
+        if self.series_loaded:
+            self.modes[asset_id] = "TRACK"
+            self.divergences.pop(asset_id, None)
+            self._sync_track_assets()
 
     def tick(self, now: Optional[datetime] = None, advance: bool = True) -> TickResult:
         now = now or datetime.now(timezone.utc)

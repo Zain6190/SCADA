@@ -537,8 +537,14 @@ export const waterApi = {
     return data
   },
 
-  rewindOtReplay: async (): Promise<any> => {
-    const { data } = await waterClient.post('/ot/replay/rewind')
+  gotoOtDay: async (day: string): Promise<any> => {
+    const { data } = await waterClient.post('/ot/replay/goto', { day })
+    return data
+  },
+
+  /** One station, or every station when no id is given, back on the official day. */
+  resetOt: async (assetId?: number): Promise<any> => {
+    const { data } = await waterClient.post('/ot/reset', { asset_id: assetId ?? null })
     return data
   },
 
@@ -614,11 +620,6 @@ export const waterApi = {
 
   sendTestAlert: async (): Promise<{ alert_id: number; channels_configured: boolean; dispatch: Record<string, number> | null; recipients: string[] }> => {
     const { data } = await waterClient.post('/alerts/test')
-    return data
-  },
-
-  anchorOt: async (): Promise<any> => {
-    const { data } = await waterClient.post('/ot/anchor')
     return data
   },
 }

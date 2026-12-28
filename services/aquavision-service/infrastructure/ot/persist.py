@@ -36,7 +36,7 @@ if str(OT_ROOT) not in sys.path:
     sys.path.insert(0, str(OT_ROOT))
 
 from ot_runtime.anchor import GAUGE_IDS, SKIP_AUTHORITIES, map_official_anchor  # noqa: E402
-from ot_runtime.catalog import DEVICE_CATALOG  # noqa: E402
+from ot_runtime.catalog import DEVICE_BY_ASSET, DEVICE_CATALOG  # noqa: E402
 from ot_runtime.runtime import OtRuntime, PublishReading  # noqa: E402
 
 SOFT_OT_AUTHORITY = "SOFT_OT"
@@ -206,6 +206,9 @@ def apply_official_anchor_now(
 def reanchor_soft_ot_from_ingest(reason: str = "official-ingest") -> Dict[str, Any]:
     """Called after IRSA/FFD ingest. Never writes official observations."""
     try:
+        if SessionLocal is not None:
+            with SessionLocal() as db:
+                sync_process_days(db)
         meta = apply_official_anchor_now(force=True)
         logger.info("Soft OT re-anchored after %s: %s", reason, meta.get("banner"))
         return meta
@@ -707,6 +710,123 @@ def load_process_series(runtime: OtRuntime, db: Optional[Session] = None) -> int
     return runtime.load_series(days)
 
 
+def sync_process_days(db: Session) -> int:
+    """Add official IRSA/FFD days that the replay table does not have yet.
+
+    These days used to come only from a script run by hand, so the replay
+    stopped on 24 December while newer IRSA days were already stored. A stored
+    row changes only if it held no flow at all. Returns the rows written.
+    """
+    from ot_runtime.series import BARRAGE_ASSET_IDS, OfficialDay, complete_day
+
+    rows = db.execute(text("""
+        SELECT DISTINCT ON (day, o.asset_id)
+               (o.observed_at AT TIME ZONE 'UTC')::date AS day, o.asset_id, o.water_level_ft,
+               o.inflow_cusecs, o.outflow_cusecs, o.discharge_cusecs, o.source_authority, c.canals
+        FROM aquavision.water_observations o
+        LEFT JOIN (
+            SELECT asset_id, (observed_at AT TIME ZONE 'UTC')::date AS canal_day,
+                   COALESCE(MAX(discharge_cusecs) FILTER (WHERE is_aggregate),
+                            SUM(discharge_cusecs) FILTER (WHERE NOT is_aggregate)) AS canals
+            FROM aquavision.water_canal_observations GROUP BY 1, 2
+        ) c ON c.asset_id = o.asset_id AND c.canal_day = (o.observed_at AT TIME ZONE 'UTC')::date
+        WHERE o.source_authority IN ('IRSA', 'FFD/PMD') AND o.data_origin = 'REAL'
+          AND COALESCE(o.inflow_cusecs, o.outflow_cusecs, CASE WHEN o.asset_id = 9 THEN o.discharge_cusecs END) IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM aquavision.water_ot_process_days p
+                          WHERE p.asset_id = o.asset_id
+                            AND p.observed_on = (o.observed_at AT TIME ZONE 'UTC')::date
+                            AND COALESCE(p.inflow_cusecs, p.outflow_cusecs,
+                                         CASE WHEN p.asset_id = 9 THEN p.discharge_cusecs END) IS NOT NULL)
+        ORDER BY day, o.asset_id, o.source_priority, o.id DESC
+    """)).mappings().all()
+
+    new = []
+    for r in rows:
+        asset_id = int(r["asset_id"])
+        if asset_id not in DEVICE_BY_ASSET:
+            continue
+        inflow, outflow, level, discharge = (
+            None if r[k] is None else float(r[k])
+            for k in ("inflow_cusecs", "outflow_cusecs", "water_level_ft", "discharge_cusecs")
+        )
+        is_irsa = r["source_authority"] == "IRSA"
+        canals = r["canals"]
+        if canals is None and asset_id in BARRAGE_ASSET_IDS and inflow is not None and outflow is not None:
+            # FFD prints no canal figure and older IRSA days have none stored.
+            # At the barrages the water that does not pass downstream is what
+            # the canals took.
+            canals = max(0.0, inflow - outflow)
+        day = complete_day(OfficialDay(
+            observed_on=r["day"], asset_id=asset_id, level_ft=level,
+            inflow_cusecs=inflow, outflow_cusecs=outflow, discharge_cusecs=discharge,
+            canal_offtake_cusecs=float(canals or 0),
+            source_authority="IRSA" if is_irsa else "FFD",
+            source_url=(f"http://pakirsa.gov.pk/Doc/Data{r['day']:%d-%m-%Y}.pdf" if is_irsa
+                        else "https://ffd.pmd.gov.pk/bulletin/bulletin"),
+        ))
+        new.append({**day.as_csv_row(), "observed_on": r["day"]})
+    if new:
+        from sqlalchemy.dialects.postgresql import insert
+        stmt = insert(WaterOtProcessDay).values(new)
+        db.execute(stmt.on_conflict_do_update(
+            index_elements=["observed_on", "asset_id"],
+            set_={k: stmt.excluded[k] for k in new[0] if k not in ("observed_on", "asset_id")},
+        ))
+        db.commit()
+        logger.info("Soft OT replay: %s official rows written", len(new))
+    return len(new)
+
+
+def refresh_series(runtime: OtRuntime, db: Session) -> bool:
+    """Reload the replay when the scheduler has added official days.
+
+    A replay standing on the latest day moves on to the new latest day; any
+    other position is kept.
+    """
+    if not runtime.series_loaded:
+        return False
+    days = db.execute(select(func.count(func.distinct(WaterOtProcessDay.observed_on)))).scalar() or 0
+    if days <= len(runtime.dates) or not _TICK_LOCK.acquire(blocking=False):
+        return False
+    try:
+        at_latest = runtime.cursor == runtime.dates[-1]
+        load_process_series(runtime, db=db)
+        if at_latest:
+            runtime.goto(runtime.dates[-1])
+        return True
+    finally:
+        _TICK_LOCK.release()
+
+
+def reset_to_official(asset_id: Optional[int] = None, db: Optional[Session] = None) -> Dict[str, Any]:
+    """Put one station, or every station, back on the official day and close its OT alerts."""
+    with _TICK_LOCK:
+        own = db is None
+        session = db or SessionLocal()
+        try:
+            runtime = get_runtime(db=session)
+            targets = [asset_id] if asset_id else [
+                spec.asset_id for spec in DEVICE_CATALOG
+                if runtime.modes.get(spec.asset_id) == "SCENARIO" or runtime._interlock_reasons(spec)
+            ]
+            for target in targets:
+                runtime.reset_to_official(target)
+                device = _catalog_ids(session).get(DEVICE_BY_ASSET[target].device_code)
+                if device:
+                    session.add(WaterOtCommand(
+                        device_id=device[0], asset_id=target, tag_name="reset", value=None,
+                        action="RESET", actor="virtual-hmi", notes="Back to the official day",
+                    ))
+            save_runtime_state(runtime, session)
+            session.commit()
+            _evaluate_ot_alerts_if_changed(runtime.process_view(), session)
+            invalidate_flood_territory()
+            return {"ok": True, "reset": targets, "coverage": runtime.coverage()}
+        finally:
+            if own:
+                session.close()
+
+
 def restore_runtime_state(runtime: OtRuntime, db: Optional[Session] = None) -> bool:
     own = db is None
     session = db
@@ -960,19 +1080,17 @@ def run_ot_tick(evaluate_thresholds: bool = True) -> Dict[str, Any]:
             db.close()
 
 
-def rewind_ot_replay(db: Optional[Session] = None) -> Dict[str, Any]:
-    """Move the replay cursor back to the first official day.
+def rewind_ot_replay(db: Optional[Session] = None, target: Optional[date] = None) -> Dict[str, Any]:
+    """Move the replay to `target`, or back to the first official day.
 
-    Once the cursor reaches the latest day every tick holds there and nothing
-    changes on screen. Rewinding lets the demo step through the official days
-    again. Faults, setpoints and scenario modes are left as they are.
+    Faults, setpoints and scenario modes are left as they are.
     """
     with _TICK_LOCK:
         own = db is None
         session = db or SessionLocal()
         try:
             runtime = get_runtime(db=session)
-            if not runtime.rewind():
+            if not (runtime.goto(target) if target else runtime.rewind()):
                 return {"ok": False, "reason": "No official series loaded", "coverage": runtime.coverage()}
             _reset_tick_memos()
             save_runtime_state(runtime, session)

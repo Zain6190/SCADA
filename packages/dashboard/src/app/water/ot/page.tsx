@@ -1,70 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useState, Suspense } from 'react'
+import { useEffect, useRef, useState, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Radio, AlertTriangle, Play, RotateCcw, CheckCircle2 } from 'lucide-react'
+import { Radio } from 'lucide-react'
 import { AppShell } from '@/components/shell/app-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { KpiCard } from '@/components/ui/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Spinner, ErrorState, EmptyState } from '@/components/ui/state'
 import { waterApi } from '@/features/water/api'
+import { DayBar, shownFlow, stationState, useOtReplay } from '@/features/water/ot-replay'
 import { useAuth } from '@/context/AuthContext'
 import { PERMISSIONS } from '@/lib/permissions'
 import { fmtNumber } from '@/lib/format'
-import { REFRESH_INTERVAL } from '@/lib/config'
-
-const AMBER = 'bg-warn-soft text-warn'
-
-const FAULT_REASONS = ['comms_down', 'comms_loss_hold_last_output', 'actuator_jam', 'sensor_stuck']
-
-function deviceStatus(d: any): 'OK' | 'INTERLOCK' | 'FAULT' {
-  const reasons: string[] = d.live?.interlock_reasons || []
-  if (!reasons.length) return 'OK'
-  return reasons.some((r: string) => FAULT_REASONS.includes(r)) ? 'FAULT' : 'INTERLOCK'
-}
-
-const NOTICE_TONE = {
-  ok: 'border-ok/25 bg-ok-soft text-ok',
-  warn: 'border-warn/25 bg-warn-soft text-warn',
-  error: 'border-crit/25 bg-crit-soft text-crit',
-} as const
-
-function apiError(e: any): string {
-  const status = e?.response?.status
-  if (status === 401) return 'your session has expired, sign in again.'
-  if (status === 403) return 'your role is not allowed to command the Soft OT runtime.'
-  const detail = e?.response?.data?.detail
-  if (typeof detail === 'string') return detail
-  return e?.message || 'unknown error'
-}
-
-// One line telling the operator what the tick actually did.
-function describeTick(r: any): string {
-  const n = r?.ticks != null ? `Tick ${r.ticks}` : 'Tick'
-  const day = r?.cursor ? ` · official day ${r.cursor}` : ''
-  const accepted = r?.publish?.accepted ?? 0
-  const scenarios: number[] = r?.coverage?.scenario_assets ?? []
-  const scen = scenarios.length ? ` · ${scenarios.length} asset(s) in scenario` : ''
-  if (r?.holding_latest && !r?.advanced) {
-    return `${n}${day} · holding the latest official day, so track readings are unchanged${scen}. Use “Restart replay” to step through the official days again.`
-  }
-  const already = r?.publish?.rejected ?? 0
-  const readings =
-    accepted > 0
-      ? `${accepted} new reading${accepted === 1 ? '' : 's'} published`
-      : already > 0
-        ? 'readings for this day were already recorded'
-        : 'no readings for this day'
-  return `${n}${day} · ${readings}${scen}.`
-}
-
-// Comfortably longer than the ~14s these endpoints take, so a cycle always
-// settles before the next one is scheduled.
-const POLL_INTERVAL_MS = REFRESH_INTERVAL
 
 export default function SoftOtPage() {
   return (
@@ -74,259 +23,124 @@ export default function SoftOtPage() {
   )
 }
 
+const STEPS = [
+  ['Pick a day', 'Every station shows what IRSA or FFD reported that day.'],
+  ['Try a what-if', 'Open a station. Close its gate, add flood water, or cut its signal.'],
+  ['See the effect', 'Move the simulator on, then open the Flood Map to see the districts below.'],
+]
+
+const flow = (v: number | null) => (v == null ? '—' : fmtNumber(v, 0))
+
 function SoftOtContent() {
-  const search = useSearchParams()
   const router = useRouter()
+  const focusAsset = Number(useSearchParams().get('asset') || 0)
   const { hasPermission } = useAuth()
   const canCommand = hasPermission(PERMISSIONS.AQUAVISION_ACKNOWLEDGE_ALERT)
-  const focusAsset = Number(search.get('asset') || 0)
-  const [status, setStatus] = useState<any>(null)
-  const [devices, setDevices] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [ticking, setTicking] = useState(false)
-  const [rewinding, setRewinding] = useState(false)
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
-  const busy = ticking || rewinding
+  const [devices, setDevices] = useState<Record<number, { id: number; name: string }>>({})
+  const replay = useOtReplay((id) => devices[id]?.name ?? 'a station')
+  const { view, error, refresh } = replay
+  const asked = useRef(false)
 
-  // These two endpoints take 10-14s against the remote database. setInterval
-  // started a new pair before the previous one returned, so requests piled
-  // up, drained the connection pool and slowed every other page.
-  const load = useCallback(async () => {
-    try {
-      const [s, d] = await Promise.all([waterApi.getOtStatus(), waterApi.getOtDevices()])
-      setStatus(s)
-      setDevices(d)
-      setError(null)
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load Soft OT')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
+  // Names and links never change while the page is open, so one load is enough.
   useEffect(() => {
-    let cancelled = false
-    let running = false
-    let timer: ReturnType<typeof setTimeout>
-
-    // Each cycle waits for the previous load to settle before scheduling the
-    // next, so two never overlap however slow the endpoints are.
-    //
-    // `force` covers the first load and the return from a hidden tab: the
-    // page must fetch once even when it starts in the background, otherwise
-    // it sits on its loading state until someone focuses it.
-    const cycle = async (force = false) => {
-      if (cancelled || running) return
-      if (force || document.visibilityState === 'visible') {
-        running = true
-        try {
-          await load()
-        } finally {
-          running = false
-        }
-      }
-      if (!cancelled) timer = setTimeout(() => cycle(), POLL_INTERVAL_MS)
+    if (asked.current) return
+    asked.current = true
+    const load = (left: number) => {
+      waterApi
+        .getOtDevices()
+        .then((list) => setDevices(Object.fromEntries(list.map((d) => [d.asset_id, { id: d.id, name: d.asset_name }]))))
+        .catch(() => left > 0 && setTimeout(() => load(left - 1), 4000))
     }
-
-    const onVisibility = () => {
-      if (document.visibilityState !== 'visible') return
-      clearTimeout(timer)
-      cycle(true)
-    }
-
-    cycle(true)
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [load])
-
-  const runTick = async () => {
-    if (busy) return
-    setTicking(true)
-    setNotice(null)
-    try {
-      const r = await waterApi.runOtTick()
-      setNotice({ tone: r?.holding_latest && !r?.advanced ? 'warn' : 'ok', text: describeTick(r) })
-      await load()
-    } catch (e: any) {
-      setNotice({ tone: 'error', text: `Tick failed: ${apiError(e)}` })
-    } finally {
-      setTicking(false)
-    }
-  }
-
-  const rewind = async () => {
-    if (busy) return
-    setRewinding(true)
-    setNotice(null)
-    try {
-      const r = await waterApi.rewindOtReplay()
-      setNotice({
-        tone: 'ok',
-        text: `Replay restarted at ${r?.cursor ?? 'the first official day'}. Each tick now steps forward one official day.`,
-      })
-      await load()
-    } catch (e: any) {
-      setNotice({ tone: 'error', text: `Restart failed: ${apiError(e)}` })
-    } finally {
-      setRewinding(false)
-    }
-  }
-
-  const holdingLatest = Boolean(status?.coverage?.holding_latest)
+    load(3)
+  }, [])
 
   return (
     <AppShell>
       <div className="space-y-6">
         <PageHeader
-          title="Soft PLC / RTU Runtime"
+          title="Soft OT: dam and barrage simulator"
           simulation
-          description="Software PLC/RTU twin. Track mode replays the official IRSA and FFD day. A setpoint switches that asset to scenario and never commands a real dam."
+          description="Practise with a software copy of the control equipment at 11 stations. Nothing here can move a real gate or change an official reading."
           icon={<Radio className="h-6 w-6" />}
-          accent={AMBER}
-          badge={<Badge tone="amber">No hardware</Badge>}
-          action={
-            canCommand ? (
-              <div className="flex items-center gap-2">
-                {holdingLatest && (
-                  <Button variant="ghost" size="sm" onClick={rewind} loading={rewinding} disabled={ticking}>
-                    {!rewinding && <RotateCcw className="h-3.5 w-3.5" />}
-                    Restart replay
-                  </Button>
-                )}
-                <Button variant="secondary" size="sm" onClick={runTick} loading={ticking} disabled={rewinding}>
-                  {!ticking && <Play className="h-3.5 w-3.5" />}
-                  {ticking ? 'Running tick…' : 'Run tick'}
-                </Button>
-              </div>
-            ) : undefined
-          }
         />
 
-        {notice && (
-          <div
-            role="status"
-            className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${NOTICE_TONE[notice.tone]}`}
-          >
-            {notice.tone === 'error' ? (
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-            )}
-            <span className="flex-1">{notice.text}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="text-caption underline opacity-80 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <div className="flex items-start gap-2 rounded-lg border border-warn/25 bg-warn-soft px-4 py-3 text-sm text-warn">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          Track readings are an official replay at priority 4. Scenario readings stay on SOFT_OT. IRSA and FFD rows are never overwritten.
-        </div>
-
-        {status?.anchor_banner || status?.anchor?.banner ? (
-          <div className="rounded-lg border border-info/25 bg-info-soft px-4 py-3 text-sm text-info">
-            {status.anchor_banner || status.anchor?.banner}
-            {status?.coverage?.days ? (
-              <span className="mt-1 block text-caption text-info/80">
-                {status.coverage.days} official days loaded
-                {status.coverage.first ? `, ${status.coverage.first}` : ''}
-                {status.coverage.last ? ` to ${status.coverage.last}` : ''}.
-                Cursor {status.coverage.cursor || '—'}.
-                {status.coverage.holding_latest ? ' Holding the latest day.' : ' Replaying the series.'}
+        <ol className="grid gap-4 sm:grid-cols-3">
+          {STEPS.map(([title, text], i) => (
+            <li key={title} className="flex gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
+                {i + 1}
               </span>
-            ) : null}
-          </div>
-        ) : null}
+              <div>
+                <p className="text-sm font-semibold text-ink">{title}</p>
+                <p className="text-sm text-ink-muted">{text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
 
-        {loading ? (
-          <Spinner label="Loading Soft OT devices" />
-        ) : error ? (
-          <ErrorState message={error} onRetry={load} />
+        {error ? (
+          <ErrorState message={error} onRetry={() => refresh().catch(() => {})} />
+        ) : !view ? (
+          <Spinner label="Loading the simulator" />
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiCard label="Devices" value={status?.devices ?? 0} icon={Radio} accent="bg-brand-soft text-brand" />
-              <KpiCard label="Soft RTUs" value={status?.rtu ?? 0} detail="15 min store-and-forward" icon={Radio} accent="bg-ok-soft text-ok" />
-              <KpiCard label="Soft PLCs" value={status?.plc ?? 0} detail="scan + gate interlocks" icon={Radio} accent="bg-brand-soft text-brand" />
-              <KpiCard label="Official days" value={status?.coverage?.days ?? 0} detail={status?.coverage?.last ? `latest ${status.coverage.last}` : 'series not loaded'} icon={Radio} />
-            </div>
-
+            <DayBar replay={replay} canCommand={canCommand} />
             <Card>
-              <CardHeader title="Field devices" subtitle="Click a device to open the Virtual HMI" />
+              <CardHeader title="Stations" subtitle="Open a station to try a what-if. Flows are in cusecs." />
               <CardBody className="p-0">
-                {devices.length === 0 ? (
-                  <EmptyState title="No OT devices" message="Apply migration 015 and restart the API so the catalog can seed." />
+                {view.assets.length === 0 ? (
+                  <EmptyState title="No stations" message="The simulator has no stations loaded." />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b border-line text-micro uppercase text-ink-subtle">
-                          <th className="px-4 py-3 text-left">Device</th>
-                          <th className="px-4 py-3 text-left">Kind</th>
-                          <th className="px-4 py-3 text-left">Asset</th>
-                          <th className="px-4 py-3 text-left">Level</th>
-                          <th className="px-4 py-3 text-left">Discharge</th>
-                          <th className="px-4 py-3 text-left">Outflow</th>
-                          <th className="px-4 py-3 text-left">Gate</th>
-                          <th className="px-4 py-3 text-left">Mode</th>
-                          <th className="px-4 py-3 text-left">Status</th>
-                          <th className="px-4 py-3 text-left">Comms</th>
+                        <tr className="border-b border-line text-left text-caption text-ink-subtle">
+                          <th className="px-4 py-3 font-medium">Station</th>
+                          <th className="px-4 py-3 text-right font-medium">Water level</th>
+                          <th className="px-4 py-3 text-right font-medium">Water in</th>
+                          <th className="px-4 py-3 text-right font-medium">Water released</th>
+                          <th className="px-4 py-3 text-right font-medium">Gate open</th>
+                          <th className="px-4 py-3 font-medium">Signal</th>
+                          <th className="px-4 py-3 font-medium">Showing</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
-                        {devices.map((d) => {
-                          const status = deviceStatus(d)
+                        {view.assets.map((s) => {
+                          const v = shownFlow(s)
+                          const state = stationState(s)
+                          const device = devices[s.asset_id]
+                          const href = device ? `/water/ot/${device.id}` : null
                           return (
                             <tr
-                              key={d.id}
-                              onClick={() => router.push(`/water/ot/${d.id}`)}
-                              className={`cursor-pointer hover:bg-surface-alt ${focusAsset === d.asset_id ? 'bg-brand-soft' : ''}`}
+                              key={s.asset_id}
+                              onClick={() => href && router.push(href)}
+                              className={`${href ? 'cursor-pointer' : ''} hover:bg-surface-alt ${focusAsset === s.asset_id ? 'bg-brand-soft' : ''}`}
                             >
                               <td className="px-4 py-3">
-                                <span className="font-mono text-brand">{d.device_code}</span>
+                                {href ? (
+                                  <Link href={href} onClick={(e) => e.stopPropagation()} className="font-semibold text-brand hover:underline">
+                                    {device.name}
+                                  </Link>
+                                ) : (
+                                  <span className="font-semibold text-ink">{s.device_code}</span>
+                                )}
+                                <span className="block text-caption text-ink-subtle">
+                                  {s.kind === 'PLC' ? 'Gate control (PLC)' : 'Measuring only (RTU)'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums text-ink">
+                                {v.level == null ? '—' : `${fmtNumber(v.level, 1)} ft`}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums text-ink">{flow(v.inflow)}</td>
+                              <td className="px-4 py-3 text-right tabular-nums text-ink">{flow(v.outflow)}</td>
+                              <td className="px-4 py-3 text-right tabular-nums text-ink">
+                                {v.gate == null ? '—' : `${fmtNumber(v.gate, 0)}%`}
                               </td>
                               <td className="px-4 py-3">
-                                <Badge tone={d.kind === 'PLC' ? 'violet' : 'emerald'}>{d.kind}</Badge>
-                              </td>
-                              <td className="px-4 py-3 text-ink">{d.asset_name}</td>
-                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                                {d.live?.ai?.level_ft != null ? `${fmtNumber(d.live.ai.level_ft)} ft` : '—'}
-                              </td>
-                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                                {d.live?.ai?.discharge_cusecs != null ? fmtNumber(d.live.ai.discharge_cusecs) : '—'}
-                              </td>
-                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                                {d.live?.ai?.outflow_cusecs != null
-                                  ? `${fmtNumber(d.live.ai.outflow_cusecs)} cusecs`
-                                  : '—'}
-                              </td>
-                              <td className="px-4 py-3 font-mono tabular-nums text-ink-muted">
-                                {d.kind === 'PLC' && d.live?.gate_pos_pct != null
-                                  ? `${fmtNumber(d.live.gate_pos_pct)}%`
-                                  : '—'}
+                                <Badge tone={s.comms_ok ? 'ok' : 'crit'}>{s.comms_ok ? 'Connected' : 'Lost'}</Badge>
                               </td>
                               <td className="px-4 py-3">
-                                <Badge tone={d.mode === 'SCENARIO' || d.live?.mode === 'SCENARIO' ? 'amber' : 'sky'}>
-                                  {d.mode || d.live?.mode || 'TRACK'}
-                                </Badge>
-                              </td>
-                              <td className="px-4 py-3">
-                                <Badge tone={status === 'OK' ? 'emerald' : status === 'INTERLOCK' ? 'amber' : 'red'}>
-                                  {status}
-                                </Badge>
-                              </td>
-                              <td className="px-4 py-3">
-                                <Badge tone={d.comms_ok ? 'emerald' : 'red'}>{d.comms_ok ? 'OK' : 'DOWN'}</Badge>
+                                <Badge tone={state.tone}>{state.label}</Badge>
                               </td>
                             </tr>
                           )
@@ -337,6 +151,11 @@ function SoftOtContent() {
                 )}
               </CardBody>
             </Card>
+            <p className="max-w-[80ch] text-sm text-ink-muted">
+              <strong className="font-semibold text-ink">Signal</strong> is the link between a station and the control room
+              (comms). When it is lost, the last reading stays on screen and should not be trusted. A dash means the report
+              does not give that number.
+            </p>
           </>
         )}
       </div>

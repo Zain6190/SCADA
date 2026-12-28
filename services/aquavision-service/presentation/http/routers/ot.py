@@ -2,6 +2,7 @@
 # HMI routes write only to the simulator + water_ot_commands.
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,6 +29,8 @@ from infrastructure.ot.persist import (
     get_runtime,
     ot_report_section,
     rewind_ot_replay,
+    refresh_series,
+    reset_to_official,
     run_ot_tick,
     seed_ot_catalog,
 )
@@ -50,6 +53,14 @@ class FaultRequest(BaseModel):
     actor: str = "virtual-hmi"
 
 
+class GotoRequest(BaseModel):
+    day: date
+
+
+class ResetRequest(BaseModel):
+    asset_id: Optional[int] = Field(None, description="Leave out to reset every station")
+
+
 def _device_payload(device: WaterOtDevice, asset: Optional[WaterAsset], live: dict) -> dict:
     return {
         "id": device.id,
@@ -60,7 +71,8 @@ def _device_payload(device: WaterOtDevice, asset: Optional[WaterAsset], live: di
         "scan_ms": device.scan_ms,
         "publish_s": device.publish_s,
         "is_active": device.is_active,
-        "comms_ok": device.comms_ok,
+        # The simulator state now, not the column the last tick stored.
+        "comms_ok": live.get("comms_ok", device.comms_ok),
         "last_scan_at": device.last_scan_at.isoformat() if device.last_scan_at else None,
         "notes": device.notes,
         "mode": live.get("mode") or getattr(device, "control_mode", None) or "TRACK",
@@ -206,6 +218,24 @@ def rewind_replay():
     return result
 
 
+@router.post("/replay/goto", dependencies=[Depends(OT_COMMAND_GUARD)])
+def goto_day(body: GotoRequest):
+    """Jump the replay to a day. Simulation only."""
+    result = rewind_ot_replay(target=body.day)
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("reason") or "Replay cannot be moved")
+    return result
+
+
+@router.post("/reset", dependencies=[Depends(OT_COMMAND_GUARD)])
+def reset(body: ResetRequest):
+    """Put one station, or all of them, back on the official day."""
+    try:
+        return reset_to_official(body.asset_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/anchor", dependencies=[Depends(OT_COMMAND_GUARD)])
 def anchor_official(db: Session = Depends(get_session)):
     """Reload Soft OT plant state from the latest IRSA/FFD rows. Does not write official observations."""
@@ -266,6 +296,7 @@ def process_view(db: Session = Depends(get_session)):
     runtime = get_runtime(db=db)
     return {
         "coverage": runtime.coverage(),
+        "days": [d.isoformat() for d in runtime.dates],
         "assets": runtime.process_view(),
         "banner": "Software twin. Commands do not leave this process.",
     }
@@ -280,6 +311,7 @@ def report_section(db: Session = Depends(get_session)):
 def ot_status(db: Session = Depends(get_session)):
     seed_ot_catalog(db)
     runtime = get_runtime(db=db)
+    refresh_series(runtime, db)
     devices = db.execute(select(WaterOtDevice)).scalars().all()
     source = db.execute(
         select(WaterSource).where(WaterSource.authority == SOFT_OT_AUTHORITY)
