@@ -8,7 +8,7 @@ The platform produces three distinct alert families:
 |--------|-------|-------------|------------------|
 | Regional risk alerts (stress) | `aquavision.water_alerts` (59 rows) | weekly WAI pipeline + `run_risk_alerts.py` | Severe / Warning |
 | Operational threshold alerts | `aquavision.water_operational_alerts` (52 rows, 2026-10-06; grows with each `evaluate` run) | `POST /water/operational/evaluate` against per-asset thresholds | CRITICAL / WARNING / … |
-| Anomaly scores (advisory) | not persisted | IsolationForest per asset (`EXPERIMENTAL`) | HIGH / MODERATE / LOW |
+| Unusual readings (advisory) | not persisted | last-30-days range rule | HIGH / LOW |
 
 Only the first two raise workflow items; anomalies are analyst aids (see `04-ml-models.md`).
 

@@ -35,7 +35,7 @@ Unauthenticated visits are redirected to `/login` (`AuthContext.tsx:27`).
 | Water overview KPIs | `src/features/water/overview-charts.tsx` | AreaChart (level/inflow history), LineChart (forecast), BarChart (severity distribution), `ReferenceLine` for thresholds (`:9-21`) |
 | Region detail | `src/app/water/regions/[id]/client.tsx` | multi-series trend of weekly indicators |
 | Predictions (v2 tab) | `src/app/water/predictions/v2-tab.tsx` | discharge/stress forecast with CI band |
-| Anomalies (asset tab) | `src/app/water/anomalies/asset-tab.tsx` | scored series — flagged points coloured by isolation score + threshold band |
+| Unusual readings (dams and rivers) | `src/app/water/anomalies/stations-tab.tsx` | official reading as a line over the usual range; unusual days marked |
 | Anomalies (regional tab) | `src/app/water/anomalies/regional-tab.tsx` | rainfall/ET anomaly bars per week |
 | Indicators | `src/app/water/indicators/page.tsx` | WAI trend + SPI/sm bars |
 | Surface Water & Drought | `src/app/water/surface-water/page.tsx`, `src/features/water/surface-water-panels.tsx` | national extent AreaChart, WAI severity distribution, province ranking, district table |
@@ -55,7 +55,7 @@ Maps (Leaflet, not Recharts): `src/features/water/water-map-dynamic.tsx` (live m
 | Surface-water trend | `GET /water/surface-water` → Surface Water & Drought page | latest complete province-only total, partial current week excluded from WoW, WAI context, district detail |
 | Asset drill-down | `GET /water/operational/assets/{id}/observations?days=7` | charts bound to `days` selector |
 | Model outputs | `GET /water/ml/predictions/{id}` (v1), `/water/v2/predict/{id}` (v2 tabs) | latency ~4.6 s / ~10 s first call — skeleton loaders shown |
-| Anomaly summary/history | `/water/ml/anomalies/summary`, `.../{id}/history` | fingerprint cache keeps summary ~1.5 s |
+| Unusual readings | `/water/unusual-readings` | one query, official rows only |
 | Streaming | backend exposes `GET /water/stream` (SSE) | the current UI polls/refetches instead of subscribing |
 | Alerts workflow | `/water/alerts/queue` (+ assign/instructions) | requires JWT (401 otherwise) |
 
@@ -66,8 +66,8 @@ Maps (Leaflet, not Recharts): `src/features/water/water-map-dynamic.tsx` (live m
 3. **Surface Water & Drought** (`/water/surface-water`) — weekly extent trend with partial current week marked, WAI distribution, province/district rows.
 4. **Indicators** (`/water/indicators`) — WAI trend and severity bands (`05-metrics-formulas.md`).
 5. **Predictions** (`/water/predictions`) — switch v1/v2 tabs to show the model revision.
-6. **Anomalies** (`/water/anomalies`) — asset tab with isolation scores; regional tab with
-   rainfall/ET anomalies feeding stress alerts.
+6. **Unusual readings** (`/water/anomalies`) — each station against its own last 30 days;
+   second tab shows rainfall by region against normal.
 7. **Flood Map** (`/water/flood-map`) — district classification; then **Soft OT**
    (`/water/ot`) — inject `inflow_surge`, watch the flood map repaint in scenario mode.
 8. **Alerts** (`/water/stress-alerts`, `/water/alerts`) — ack flow with timeline.

@@ -24,10 +24,7 @@ import type {
   FFDIngestResult,
   MLPrediction,
   MLTrainResult,
-  MLAnomaly,
-  MLAnomalyTrainResult,
-  MLAnomalyHistory,
-  MLAnomalySummary,
+  UnusualReadings,
   PipelineHealth,
   AssetWeeklySummary,
   ModelPerformance,
@@ -354,25 +351,10 @@ export const waterApi = {
     return data
   },
 
-  // ─── ML Anomaly Detection ──────────────────────────────────────────────────
+  // ─── Unusual readings ─────────────────────────────────────────────────────
 
-  getMLAnomalies: async (assetId: number, topN = 5): Promise<MLAnomaly[]> => {
-    const { data } = await waterClient.get(`/ml/anomalies/${assetId}`, { params: { top_n: topN } })
-    return data
-  },
-
-  trainAnomalyDetectors: async (): Promise<MLAnomalyTrainResult> => {
-    const { data } = await waterClient.post('/ml/anomalies/train')
-    return data
-  },
-
-  getMLAnomalySummary: async (days = 30): Promise<MLAnomalySummary> => {
-    const { data } = await waterClient.get('/ml/anomalies/summary', { params: { days } })
-    return data
-  },
-
-  getMLAnomalyHistory: async (assetId: number, days = 90): Promise<MLAnomalyHistory> => {
-    const { data } = await waterClient.get(`/ml/anomalies/${assetId}/history`, { params: { days } })
+  getUnusualReadings: async (days: number): Promise<UnusualReadings> => {
+    const { data } = await waterClient.get('/unusual-readings', { params: { days } })
     return data
   },
 

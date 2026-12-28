@@ -76,10 +76,10 @@ classifier annotates; rules decide. Its confusion matrix is published in
 `metrics.json` for transparency.
 
 **Q12. How does anomaly detection work?**
-Per-asset IsolationForest over the last 370 days; anomaly ⟺ score < 0; bands
-HIGH < −0.30 / MODERATE < −0.15. Scores computed on the fly (cached by
-file-mtime and series fingerprint), never persisted. **⚠** flagged `EXPERIMENTAL`,
-advisory only (`anomaly_detector.py:24, :36`).
+A rule, not a model. Each official reading is compared with the lowest and highest of the 30
+days before it; more than 20% outside (at least 2,000 cusecs, or 2 ft for a level) is unusual.
+We removed an Isolation Forest that did this: it had learned from simulated rows and flagged
+every Chashma reading in a month. 138 official days are too few to train one.
 
 **Q13. Some models are marked REJECTED — why keep them?**
 Governance: weekly validation evaluates every model; failures are kept for audit. New models

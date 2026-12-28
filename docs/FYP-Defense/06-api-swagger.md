@@ -58,8 +58,8 @@ on 2026-10-05):
 | 6 | Observations | `GET /water/operational/assets/1/observations?days=7` | time-series read path |
 | 7 | ML v1 | `GET /water/ml/predictions/1` | v1 composite forecast |
 | 8 | ML v2 | `GET /water/v2/predict/1` | v2 heads (discharge, stress, risk, rainfall, lead-time) |
-| 9 | Anomaly | `GET /water/ml/anomalies/summary?days=30` | per-asset IsolationForest summary |
-| 10 | Anomaly | `GET /water/ml/anomalies/1/history?days=30` | point-level anomaly scores |
+| 9 | Unusual readings | `GET /water/unusual-readings?days=30` | every station against its previous 30 days |
+| 10 | Unusual readings | `GET /water/unusual-readings?days=180` | the same over six months |
 | 11 | Model governance | `GET /water/ml/model-performance` | 99 registered model records |
 | 12 | Indicators | `GET /water/indicators?limit=5` | weekly WAI rows |
 | 13 | Regions | `GET /water/regions` | 21 regions |
@@ -92,11 +92,11 @@ curl.exe -s -H $A http://localhost:8100/water/ml/predictions/1
 # 5) prediction v2 (revised heads)
 curl.exe -s -H $A http://localhost:8100/water/v2/predict/1
 
-# 6) anomaly summary (30 days)
-curl.exe -s -H $A "http://localhost:8100/water/ml/anomalies/summary?days=30"
+# 6) unusual readings (30 days)
+curl.exe -s -H $A "http://localhost:8100/water/unusual-readings?days=30"
 
-# 7) anomaly history for asset 1
-curl.exe -s -H $A "http://localhost:8100/water/ml/anomalies/1/history?days=30"
+# 7) unusual readings (six months)
+curl.exe -s -H $A "http://localhost:8100/water/unusual-readings?days=180"
 
 # 8) weekly indicators
 curl.exe -s -H $A "http://localhost:8100/water/indicators?limit=5"
@@ -121,8 +121,8 @@ curl.exe -s http://localhost:8100/openapi.json
 ```
 
 Latency reference (local run, warm): health ~50 ms, overview ~1.3 s, predictions v1
-~4.6 s (model load), v2 ~10 s (first call builds the overview cache), anomaly summary
-~1.5 s.
+~4.6 s (model load), v2 ~10 s (first call builds the overview cache), unusual readings
+~1 s.
 
 ## 4. Using Swagger UI
 

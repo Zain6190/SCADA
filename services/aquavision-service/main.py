@@ -237,6 +237,7 @@ from presentation.http.routers import (  # noqa: E402
     registry,
     reports,
     sensors,
+    unusual_readings,
     ot,
     stream,
     surface_water,
@@ -271,6 +272,7 @@ app.include_router(stress_alerts_router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(impact.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(flood_map.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(sensors.router, prefix=WATER_PREFIX, tags=TAG)
+app.include_router(unusual_readings.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(ot.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(channels.router, prefix=WATER_PREFIX, tags=TAG)
 app.include_router(prediction_pipeline_router, prefix=WATER_PREFIX, tags=TAG)
