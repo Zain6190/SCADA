@@ -195,16 +195,18 @@ def get_impact_assets():
 
 @router.get("/latest-flow/{asset_id}")
 def get_latest_flow(asset_id: int):
-    """Get latest inflow/discharge for an asset (for dynamic flood map)."""
+    """Latest official flow of an asset. Simulator rows, what-ifs included, never count."""
     from sqlalchemy import text
     from infrastructure.db.engine import engine as db_engine
+    from infrastructure.thresholds.engine import official_observation_sql
 
     with db_engine.connect() as conn:
         row = conn.execute(
-            text("""
+            text(f"""
                 SELECT inflow_cusecs, discharge_cusecs, observed_at
                 FROM aquavision.water_observations
                 WHERE asset_id = :asset_id
+                AND {official_observation_sql()}
                 AND (inflow_cusecs IS NOT NULL OR discharge_cusecs IS NOT NULL)
                 ORDER BY observed_at DESC
                 LIMIT 1
