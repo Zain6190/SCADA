@@ -327,7 +327,7 @@ export default function WaterCommandCenterPage() {
       <div className="space-y-6">
         <PageHeader
           title="AquaVision Command Center"
-          sources={['irsa', 'ffd', 'wai']}
+          sources={['irsa', 'ffd']}
           description={description}
           icon={<Waves className="h-6 w-6" />}
           badge={

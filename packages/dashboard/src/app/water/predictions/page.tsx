@@ -88,7 +88,7 @@ export default function PredictionsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Predictions"
-          sources={['irsa', 'wai']}
+          sources={['irsa']}
           description="Forecasts with the method named, and proof of how good they were."
           icon={<TrendingUp className="h-6 w-6" />}
         />
