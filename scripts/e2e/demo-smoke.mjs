@@ -8,7 +8,7 @@
 //   - shows an error banner ("Something went wrong", "Could not load", ...)
 //   - misses its page-specific content (map canvas, forecast rows, ...)
 //
-//   node scripts/e2e/demo-smoke.mjs            (or .\scripts\Test-UI.ps1)
+//   node scripts/e2e/demo-smoke.mjs            (or .\scripts\ibcp.ps1 ui)
 // Env: UI_URL (http://localhost:3000), E2E_USER / E2E_PASS (admin / admin123),
 //      E2E_TIMEOUT ms per page (45000), E2E_OUT screenshot dir (e2e-results),
 //      BROWSER path to chrome/msedge.
@@ -28,12 +28,12 @@ const STEPS = [
   { route: '/water', heading: 'AquaVision Overview' },
   { route: '/water/command-center', heading: 'Command Center' },
   { route: '/water/flood-map', heading: 'Flood Arrival Map', selector: '.leaflet-container' },
-  { route: '/water/analyst', heading: 'Analyst Workspace', text: /3-day/ },
+  { route: '/water/analyst', heading: 'Station detail', text: /3-day/ },
   { route: '/water/operator', heading: 'Water Operations Console' },
   { route: '/water/operator/alerts', heading: 'Operational Alerts', text: /open alert|No open alerts/i },
   { route: '/water/predictions', heading: 'Predictions' },
-  { route: '/water/anomalies', heading: 'Anomaly Detection' },
-  { route: '/water/ot', heading: 'Soft PLC / RTU Runtime' },
+  { route: '/water/anomalies', heading: 'Unusual readings' },
+  { route: '/water/ot', heading: 'Soft OT: dam and barrage simulator' },
   { route: '/system/users', heading: 'Portal Access', text: /admin/i },
   { route: '/admin/pipelines', heading: 'Pipeline Status' },
 ]

@@ -7,10 +7,10 @@ files were executed on this machine (2026-10-07).
 ## 1. Quick start (defence machine)
 
 ```powershell
-.\scripts\Start-All.ps1     # containers + health wait + prints URLs
-.\scripts\Test-API.ps1      # 18/18 endpoint checks
-.\scripts\Show-Metrics.ps1  # every model metric, offline
-.\scripts\Query-DB.ps1      # database truth (Neon via psql tunnel)
+.\scripts\ibcp.ps1 start     # containers + health wait + prints URLs
+.\scripts\ibcp.ps1 test      # 20 endpoint checks
+.\scripts\ibcp.ps1 metrics  # every model metric, offline
+.\scripts\ibcp.ps1 db all      # database truth (read only)
 ```
 
 * UI: `http://localhost:3000/` — login `admin` / `admin123`
@@ -73,9 +73,9 @@ open by design; unusual readings are advisory.
 # code
 python -m pytest tests -q        # (in services/aquavision-service) 640+ passed
 # runtime
-.\scripts\Start-All.ps1; .\scripts\Test-API.ps1
+.\scripts\ibcp.ps1 start; .\scripts\ibcp.ps1 test
 # numbers
-.\scripts\Show-Metrics.ps1
+.\scripts\ibcp.ps1 metrics
 # data
-.\scripts\Query-DB.ps1 -Tables
+.\scripts\ibcp.ps1 db tables
 ```

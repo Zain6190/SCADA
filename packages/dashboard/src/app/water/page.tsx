@@ -59,7 +59,7 @@ export default function WaterOverviewPage() {
       <div className="space-y-6">
         <PageHeader
           title="AquaVision Overview"
-          sources={['wai', 'surface_water', 'irsa']}
+          sources={['irsa']}
           description="Monthly water availability index (WAI) from satellite rainfall, evapotranspiration and soil moisture."
           badge={
             overview.data?.national_status ? (

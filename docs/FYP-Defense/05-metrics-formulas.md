@@ -103,11 +103,11 @@ Regional anomaly detector (`anomaly_metrics.json`): 508 weekly rows, 26 flagged
 | "Is the WAI model useful?" | blend R² 0.5248 and skill +0.041; be explicit that the pure regressor trails |
 | "Do the alerts mean anything?" | deterministic threshold rules (section 2), not classifier output |
 | "Is the unusual readings page safe?" | official readings only, a rule anyone can check, raises no alerts (`domain/unusual_readings.py`) |
-| "Show me the numbers" | `.\scripts\Show-Metrics.ps1` (single command, offline) |
+| "Show me the numbers" | `.\scripts\ibcp.ps1 metrics` (single command, offline) |
 
 ## 5. Reproduce
 
 ```powershell
-.\scripts\Show-Metrics.ps1        # prints every table above from the metrics files
-.\scripts\Test-API.ps1            # includes GET /water/ml/model-performance
+.\scripts\ibcp.ps1 metrics        # prints every table above from the metrics files
+.\scripts\ibcp.ps1 test            # includes GET /water/ml/model-performance
 ```

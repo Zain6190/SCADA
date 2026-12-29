@@ -45,7 +45,7 @@ uppercase letter because `POST /auth/admin/users` enforces password policy).
 
 ## 2. Representative endpoints (all tested live)
 
-The suite `.\scripts\Test-API.ps1` executes exactly this set (18 requests, all HTTP 200
+The suite `.\scripts\ibcp.ps1 test` executes exactly this set (20 requests, all HTTP 200
 on 2026-10-05):
 
 | # | Domain | Request | Proves |
@@ -160,6 +160,5 @@ stay open.
 ## 6. One-command verification
 
 ```powershell
-.\scripts\Test-API.ps1                  # read-only suite (18 requests)
-.\scripts\Test-API.ps1 -WithMutations   # + ack / setpoint / ingest
+.\scripts\ibcp.ps1 test                  # read-only suite (20 requests)
 ```

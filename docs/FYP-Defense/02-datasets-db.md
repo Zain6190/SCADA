@@ -12,9 +12,9 @@ Because `psql` inside `ibcp-postgis` can reach Neon as well, all inspection help
 through that container:
 
 ```powershell
-.\scripts\Query-DB.ps1            # 8 standard read-only queries
-.\scripts\Query-DB.ps1 -Tables    # table list with approximate row counts
-.\scripts\Query-DB.ps1 -Query "SELECT now();"
+.\scripts\ibcp.ps1 db all            # all ready-made read-only queries
+.\scripts\ibcp.ps1 db tables    # table list with approximate row counts
+.\scripts\ibcp.ps1 sql "SELECT now();"
 ```
 
 ## 2. Schema organisation
@@ -35,7 +35,7 @@ Schema migration is managed by Alembic (`services/aquavision-service/alembic/`,
 
 ## 3. Scale of live data (as of 2026-10-06)
 
-Representative row counts from `.\scripts\Query-DB.ps1 -Tables` (growing tables —
+Representative row counts from `.\scripts\ibcp.ps1 db tables` (growing tables —
 OT tag values, observations, pipeline runs, heartbeats — drift daily):
 
 | Table | Rows | Meaning |
@@ -98,6 +98,6 @@ code/config/source version), giving an end-to-end data lineage trail.
 ## 6. Verification commands
 
 ```powershell
-.\scripts\Query-DB.ps1 -Tables                          # table inventory
-.\scripts\Query-DB.ps1 -Query "SELECT source_authority, count(*) FROM aquavision.water_observations GROUP BY 1 ORDER BY 2 DESC;"
+.\scripts\ibcp.ps1 db tables                          # table inventory
+.\scripts\ibcp.ps1 sql "SELECT source_authority, count(*) FROM aquavision.water_observations GROUP BY 1 ORDER BY 2 DESC;"
 ```

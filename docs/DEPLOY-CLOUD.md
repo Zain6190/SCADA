@@ -82,5 +82,4 @@ Restart it locally only if the cloud one is stopped.
   (service → Settings → Source). Until then:
   `railway service redeploy` only restarts the *same* commit. To build the latest commit, use
   Railway dashboard → Deploy latest commit (or the `serviceInstanceDeployV2` GraphQL mutation).
-- Check: `.\scripts\Test-API.ps1 -Base https://api-production-6a534702.up.railway.app`
-  and `.\scripts\Test-UI.ps1 -Url https://ibcp-scada-dun.vercel.app`.
+- Check: open `/health/live` on the API address, then log in on the public site.

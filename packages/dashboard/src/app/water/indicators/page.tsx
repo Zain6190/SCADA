@@ -1145,7 +1145,7 @@ export default function IndicatorsPage() {
       <div className="space-y-5">
         <PageHeader
           title="Indicators"
-          sources={['wai', 'irsa']}
+          sources={['irsa']}
           description="Monthly water availability (WAI), without the validation wall — detail is one tab away."
           icon={<Activity className="h-6 w-6" />}
           action={
