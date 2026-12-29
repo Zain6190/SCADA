@@ -152,7 +152,7 @@ IBCP-SCADA/
 │   └── ml-pipeline/            # weekly WAI/NDWI/SPI pipeline scripts
 ├── docs/                       # ARCHITECTURE.md and design notes
 ├── data/                       # local data artifacts (gitignored PDFs etc.)
-├── scripts/                    # backup-db.bat
+├── scripts/                    # ibcp.ps1: all everyday commands
 └── start-all.bat               # local dev launcher (non-Docker backend)
 ```
 

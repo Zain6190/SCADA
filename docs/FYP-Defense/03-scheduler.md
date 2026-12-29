@@ -66,17 +66,17 @@ initial IRSA ingestion, then checks WAI freshness.
   every 5 minutes (`scheduler_heartbeats.status = RUNNING`).
 * History: every execution appears in `aquavision.pipeline_runs`
   (`pipeline_type, status, started_at, completed_at, duration_seconds`).
-* Logs: `docker compose logs -f scheduler` or `.\scripts\Start-Scheduler.ps1 -Logs`.
+* Logs: `docker compose logs -f scheduler` or `.\scripts\ibcp.ps1 logs`.
 * Start modes:
-  * Container: `.\scripts\Start-Scheduler.ps1` (default, `docker compose up -d scheduler`).
-  * Foreground/debug: `.\scripts\Start-Scheduler.ps1 -Mode Local` — loads `DATABASE_URL`
+  * Container: `.\scripts\ibcp.ps1 start` (default, `docker compose up -d scheduler`).
+  * Foreground/debug: in `services/aquavision-service`, set `DATABASE_URL`
     from `.env` and runs `python -m scheduler.main`.
 
 ## 5. Live verification (2026-10-05)
 
 ```powershell
-.\scripts\Query-DB.ps1 -Query "SELECT pipeline_type, status, started_at, completed_at FROM aquavision.pipeline_runs ORDER BY started_at DESC LIMIT 5;"
-.\scripts\Query-DB.ps1 -Query "SELECT service_name, status, last_heartbeat_at FROM aquavision.scheduler_heartbeats ORDER BY last_heartbeat_at DESC LIMIT 3;"
+.\scripts\ibcp.ps1 sql "SELECT pipeline_type, status, started_at, completed_at FROM aquavision.pipeline_runs ORDER BY started_at DESC LIMIT 5;"
+.\scripts\ibcp.ps1 sql "SELECT service_name, status, last_heartbeat_at FROM aquavision.scheduler_heartbeats ORDER BY last_heartbeat_at DESC LIMIT 3;"
 ```
 
 Observed (2026-10-05, UTC): IRSA runs at 00:42/01:21/09:56 and FFD at 01:00 (SUCCESS),

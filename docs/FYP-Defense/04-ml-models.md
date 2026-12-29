@@ -84,8 +84,8 @@ Manual triggers: `POST /water/ml/train` (per-asset), admin validation pages.
 ## 6. Verification
 
 ```powershell
-.\scripts\Show-Metrics.ps1          # every metric, no server required
-.\scripts\Test-API.ps1              # includes predictions v1/v2, anomaly summary/history
+.\scripts\ibcp.ps1 metrics          # every metric, no server required
+.\scripts\ibcp.ps1 test              # includes predictions v1/v2
 python -m pytest tests -q           # 439 passed, 1 skipped (services/aquavision-service)
 ```
 

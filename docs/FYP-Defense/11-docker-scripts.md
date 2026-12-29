@@ -28,7 +28,7 @@ Commands:
 
 ```powershell
 docker compose build               # rebuild both images
-docker compose up -d               # start everything (scripts/Start-All.ps1 does this)
+docker compose up -d               # start everything (.\scripts\ibcp.ps1 start does this)
 docker compose up -d scheduler     # scheduler only
 docker compose logs -f scheduler   # follow job logs
 docker ps --filter name=ibcp       # status table
@@ -48,17 +48,21 @@ docker ps --filter name=ibcp       # status table
 
 ## 4. Helper scripts (`scripts/`)
 
-| Script | Purpose | Usage |
-|--------|---------|-------|
-| `Start-All.ps1` | `docker compose up -d`, wait for `/health/live`, print URLs | `.\scripts\Start-All.ps1` (`-Logs` to tail scheduler) |
-| `Start-Scheduler.ps1` | container mode (default) or foreground local mode | `.\scripts\Start-Scheduler.ps1 -Mode Docker\|Local` (`-Logs`) |
-| `Show-Metrics.ps1` | print all model metrics (WAI, flood, RTU, PLC, anomaly) from artifacts | `.\scripts\Show-Metrics.ps1` (`-WaiOnly`) |
-| `Test-API.ps1` | login + 18 endpoint checks with status/latency table | `.\scripts\Test-API.ps1` (`-WithMutations`) |
-| `Query-DB.ps1` | read-only SQL via psql in `ibcp-postgis` (Neon-aware; rewrites `localhost` → `host.docker.internal`) | `.\scripts\Query-DB.ps1` / `-Tables` / `-Query "..."` |
+Everything is in one file. Run it without a word after it to see the list.
 
-Legacy/auxiliary: root `start-all.bat` (Windows double-click start), `scripts/backup-db.bat`
-(pg_dump helper), `services/aquavision-service/entrypoint.sh` (container entry: migrate,
-seed, start API).
+| Command | What it does |
+|---------|--------------|
+| `.\scripts\ibcp.ps1 start` / `stop` / `restart` / `status` / `logs` | run and watch the project |
+| `.\scripts\ibcp.ps1 live` | fetch today's IRSA report on screen |
+| `.\scripts\ibcp.ps1 test` / `ui` | check the API / every demo page |
+| `.\scripts\ibcp.ps1 reset` | put Soft OT back to official data |
+| `.\scripts\ibcp.ps1 metrics` | accuracy of every model |
+| `.\scripts\ibcp.ps1 db` | ready-made database queries |
+| `.\scripts\ibcp.ps1 sql "SELECT ..."` | your own read-only query |
+| `.\scripts\ibcp.ps1 backup` | small database backup (`backup-neon.ps1`, also run weekly by Windows) |
+
+Also present: root `start-all.bat` (runs without Docker), and
+`services/aquavision-service/entrypoint.sh` (container entry: migrate, seed, start API).
 
 ## 5. Build/verify pipeline used during development
 
@@ -75,9 +79,9 @@ docker compose build
 docker compose up -d
 
 # 4) live checks
-.\scripts\Start-All.ps1                   # waits for health
-.\scripts\Test-API.ps1                    # 18/18 HTTP 200
-.\scripts\Query-DB.ps1 -Tables            # data present
+.\scripts\ibcp.ps1 start                   # waits for health
+.\scripts\ibcp.ps1 test                    # all checks pass
+.\scripts\ibcp.ps1 db tables            # data present
 ```
 
 ## 6. Current live state (defence machine)

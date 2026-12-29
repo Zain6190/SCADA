@@ -8,7 +8,7 @@
 //   - shows an error banner ("Something went wrong", "Could not load", ...)
 //   - misses its page-specific content (map canvas, forecast rows, ...)
 //
-//   node scripts/e2e/demo-smoke.mjs            (or .\scripts\Test-UI.ps1)
+//   node scripts/e2e/demo-smoke.mjs            (or .\scripts\ibcp.ps1 ui)
 // Env: UI_URL (http://localhost:3000), E2E_USER / E2E_PASS (admin / admin123),
 //      E2E_TIMEOUT ms per page (45000), E2E_OUT screenshot dir (e2e-results),
 //      BROWSER path to chrome/msedge.

@@ -84,9 +84,9 @@ Access is permission-gated: acknowledging requires
 ## 6. Verify live
 
 ```powershell
-.\scripts\Test-API.ps1        # includes GET /water/stress-alerts and GET /water/alerts/queue
-.\scripts\Query-DB.ps1 -Query "SELECT alert_type, severity, count(*) FROM aquavision.water_alerts GROUP BY 1,2 ORDER BY 3 DESC;"
-.\scripts\Query-DB.ps1 -Query "SELECT status, count(*) FROM aquavision.water_alerts GROUP BY 1;"
+.\scripts\ibcp.ps1 test        # includes GET /water/stress-alerts and GET /water/alerts/queue
+.\scripts\ibcp.ps1 sql "SELECT alert_type, severity, count(*) FROM aquavision.water_alerts GROUP BY 1,2 ORDER BY 3 DESC;"
+.\scripts\ibcp.ps1 sql "SELECT status, count(*) FROM aquavision.water_alerts GROUP BY 1;"
 ```
 
 Demo flow in Swagger: `POST /water/alerts/test` (creates a synthetic alert) →

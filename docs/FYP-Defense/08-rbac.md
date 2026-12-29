@@ -87,13 +87,13 @@ regions; `get_region_scope` / descendant resolution lives in `rbac.py:56-136`.
 
 ```powershell
 # role/permission matrix
-.\scripts\Query-DB.ps1 -Query "SELECT r.name, count(ur.user_id) FROM shared.roles r LEFT JOIN shared.user_roles ur ON ur.role_id=r.id GROUP BY r.name ORDER BY 1;"
+.\scripts\ibcp.ps1 sql "SELECT r.name, count(ur.user_id) FROM shared.roles r LEFT JOIN shared.user_roles ur ON ur.role_id=r.id GROUP BY r.name ORDER BY 1;"
 
 # unauthenticated request to a workflow endpoint must be 401
 curl.exe -s -o $env:TEMP\q.json -w "%{http_code}" http://localhost:8100/water/alerts/queue
 
 # authenticated request succeeds
-.\scripts\Test-API.ps1        # includes GET /water/alerts/queue (200 with JWT)
+.\scripts\ibcp.ps1 test        # includes GET /water/alerts/queue (200 with JWT)
 ```
 
 Demo: log in as `admin` (all menus visible) — then, in Swagger, call

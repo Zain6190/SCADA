@@ -21,7 +21,7 @@ HTTP surface: `presentation/http/routers/ot.py` (mounted with `/water` prefix,
 | Endpoint | Line | Behaviour |
 |----------|------|-----------|
 | `GET /water/ot/devices`, `/tags`, `/commands` | `ot.py:71, :137, :159` | inventory of the twin |
-| `GET /water/ot/status` | `ot.py:255` | mode, interlocks, coverage (live test in `Test-API.ps1`) |
+| `GET /water/ot/status` | `ot.py:255` | mode, interlocks, coverage (live test in `.\scripts\ibcp.ps1 test`) |
 | `GET /water/ot/process-view` | `ot.py:239-246` | official day vs OT reading, mode, interlocks, divergence per asset — banner: *"Software twin. Commands do not leave this process."* |
 | `POST /water/ot/tick` | `ot.py:180-182` | advance the scan (`run_ot_tick(evaluate_thresholds=True)`) |
 | `POST /water/ot/anchor` | `ot.py:185-196` | reload plant from latest official IRSA/FFD rows; response asserts `writes_observations: false` |

@@ -75,8 +75,8 @@ Maps (Leaflet, not Recharts): `src/features/water/water-map-dynamic.tsx` (live m
 ## 6. Verification
 
 ```powershell
-.\scripts\Start-All.ps1     # prints http://localhost:3000/
-.\scripts\Test-API.ps1      # the same endpoints the charts consume
+.\scripts\ibcp.ps1 start     # prints http://localhost:3000/
+.\scripts\ibcp.ps1 test      # the same endpoints the charts consume
 ```
 
 Static-export check: `npm run build` (inside `packages/dashboard`) emits `out/` — the
